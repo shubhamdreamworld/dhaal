@@ -21,7 +21,8 @@ The owner's priorities:
 
 - **Never `git push` or run `gh` from the Bash tool.** The `gh` account there is the wrong one (pindgrid). Push or create releases only from the owner's own terminal tabs (`gh` = shubhamdreamworld).
 - **Never commit the signing key.** `keystore/` and `keystore.properties` are git-ignored. A backup is in `C:\Users\shubh\Documents\Dhaal-signing-backup\`.
-- No piracy, and no getting around paid features (for example YouTube background play).
+- No piracy (no pirated books, films or music, no paywall cracking).
+- **Background play is allowed** (owner, 2026-10-23: "in Brave browser we can … do same as implemented in Brave or more ways so one blocked another can be used"; "change rules"). A tab that played media keeps playing when the app is in the background or the screen is off, as in Brave; see `media.js`.
 - **Security work is paused.** The owner asked for it on 2026-10-23 (see "Requested, not started" below). Don't start it until they say so.
 
 ## Build and test

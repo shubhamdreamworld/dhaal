@@ -70,6 +70,9 @@ object PrivacyLockdown {
             add("media.mediasource.eviction_threshold.video" to 209715200) // 200 MB
             add("media.mediasource.eviction_threshold.audio" to 31457280)  // 30 MB
             add("media.hardware-video-decoding.enabled" to true)
+            // Background play (owner, 23 Oct 2026): a player resumed while Dhaal is in the background
+            // or the screen is off must be allowed to start (Android's default blocks it).
+            add("media.block-autoplay-until-in-foreground" to false)
             // Bigger page cache and more parallel connections per site.
             add("browser.cache.disk.smart_size.enabled" to false)
             add("browser.cache.disk.capacity" to 524288)              // 512 MB (KB)
