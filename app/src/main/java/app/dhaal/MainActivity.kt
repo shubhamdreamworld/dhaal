@@ -66,6 +66,20 @@ class MainActivity : FragmentActivity() {
             val fullscreen = vm.selected?.fullscreen == true || vm.selected?.appMode == true
             // Private tabs: no screenshots or screen recording, and hidden in Recents.
             val locked = vm.lock.locked
+            // System bars match the theme: light icons on the dark looks, a dark strip behind
+            // 3-button navigation instead of Android's light default.
+            val darkUi = private || when (prefs.theme) {
+                app.dhaal.data.ThemeMode.Future, app.dhaal.data.ThemeMode.Dark -> true
+                app.dhaal.data.ThemeMode.Light -> false
+                app.dhaal.data.ThemeMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            val barScrim = if (prefs.amoled && !private) 0xFF000000.toInt() else if (private) 0xFF1B1430.toInt() else 0xFF0B0D12.toInt()
+            LaunchedEffect(darkUi, barScrim) {
+                if (darkUi) enableEdgeToEdge(
+                    statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                    navigationBarStyle = androidx.activity.SystemBarStyle.dark(barScrim),
+                ) else enableEdgeToEdge()
+            }
             LaunchedEffect(private, locked) {
                 if (private || locked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
@@ -83,7 +97,7 @@ class MainActivity : FragmentActivity() {
                     c.show(WindowInsetsCompat.Type.systemBars())
                 }
             }
-            DhaalTheme(prefs.theme, private) {
+            DhaalTheme(prefs.theme, private, prefs.amoled) {
                 askExternal?.let { target ->
                     val app = runCatching { packageManager.resolveActivity(target, 0)?.loadLabel(packageManager)?.toString() }.getOrNull()
                     androidx.compose.material3.AlertDialog(

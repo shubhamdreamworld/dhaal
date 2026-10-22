@@ -180,7 +180,8 @@ fun BrowserScreen(
             )
             if (tab.isNewTab) {
                 val barDp = with(density) { bar.maxPx.toDp() }
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(bottom = if (bottomBar) barDp else 0.dp, top = if (bottomBar) 0.dp else barDp)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Box(Modifier.fillMaxSize().padding(bottom = if (bottomBar) barDp else 0.dp, top = if (bottomBar) 0.dp else barDp)) {
                     NewTabPage(
                         private = tab.private,
                         topSites = if (prefs.showTopSites) topSites else emptyList(),
@@ -193,6 +194,7 @@ fun BrowserScreen(
                         vpn = vm.vpn,
                         onVpn = { vpnSheet = true },
                     )
+                }
                 }
             }
             // Dhaal's gesture controls over a fullscreen video (not in the small PiP window).
@@ -225,6 +227,9 @@ fun BrowserScreen(
                             extraActions = extraToolbarActions,
                             shields = { VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
                             bottom = bottomBar,
+                            onPasteAndGo = { vm.load(it) },
+                            onShare = { onShare(tab.url) },
+                            onNewPrivate = { vm.newTab(private = true) },
                         )
                     }
                 }
