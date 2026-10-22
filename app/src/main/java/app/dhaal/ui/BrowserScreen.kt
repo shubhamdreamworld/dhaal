@@ -2,30 +2,41 @@ package app.dhaal.ui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.dhaal.browser.BrowserViewModel
 import kotlinx.coroutines.launch
@@ -97,44 +108,64 @@ fun BrowserScreen(
         }
     }
 
+    // ---- the dynamic toolbar (follows the finger; the page never relayouts) ----------------
     val imeOpen = WindowInsets.isImeVisible
-    val showBar = !tab.fullscreen && !tab.appMode && !(imeOpen && !tab.isNewTab) && !(tab.barHidden && !tab.isNewTab && vm.findQuery == null && !vm.zoomBar)
+    val bottomBar = prefs.barPosition == BarPosition.Bottom
+    /** Fullscreen video and app mode: no browser bars at all. */
+    val noChrome = tab.fullscreen || tab.appMode
+    /** The keyboard is up for a page's text field: the toolbar steps out of the way. */
+    val keyboardHides = imeOpen && !tab.isNewTab
+    val density = LocalDensity.current
+    val bar = remember(density) { DynamicBar(scope, density.density) }
+    var extraPx by remember { mutableIntStateOf(0) } // Find/Zoom bars above the toolbar
+    bar.pinned = tab.isNewTab || vm.findQuery != null || vm.zoomBar
+    LaunchedEffect(tab.id, tab.pageStarts) { bar.show() }
+    DisposableEffect(vm, bar) {
+        vm.onPageScroll = { _, dy, y -> bar.onScroll(dy, y) }
+        onDispose { vm.onPageScroll = null }
+    }
+    // Tell Gecko how tall the bar is and how much of it covers the page (every frame).
+    LaunchedEffect(geckoView, noChrome, bottomBar, keyboardHides) {
+        val gv = geckoView ?: return@LaunchedEffect
+        snapshotFlow {
+            val max = if (noChrome) 0 else bar.maxPx
+            val shown = if (noChrome || keyboardHides) 0f else max - bar.offset
+            Triple(max, shown, if (noChrome) 0 else extraPx)
+        }.collect { (max, shown, extra) ->
+            gv.setDynamicToolbarMaxHeight(max)
+            // 0 = bar fully shown … −max = fully hidden; snap the last couple of pixels.
+            var clip = (shown - max).toInt()
+            if (clip + max in 0..2) clip = -max
+            gv.setVerticalClipping(clip + extra)
+            gv.translationY = if (!bottomBar && !noChrome) shown else 0f
+        }
+    }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().then(if (tab.fullscreen || tab.appMode) Modifier else Modifier.statusBarsPadding())) {
-            val bar: @Composable () -> Unit = {
-                AnimatedVisibility(showBar, enter = fadeIn() + slideInVertically { if (prefs.barPosition == BarPosition.Bottom) it else -it }, exit = fadeOut() + slideOutVertically { if (prefs.barPosition == BarPosition.Bottom) it else -it }) {
-                    Toolbar(
-                        tab = tab,
-                        tabCount = vm.tabs.count { it.private == tab.private },
-                        onAddress = { overlay = Overlay.Search },
-                        onSiteInfo = { siteInfo = true },
-                        onBack = { if (!vm.back()) onExit() },
-                        onForward = vm::forward,
-                        onHome = { tab.url = app.dhaal.browser.NEW_TAB; tab.title = "" },
-                        onTabs = { captureThumbnail(); overlay = Overlay.Tabs },
-                        onMenu = { menu = true },
-                        onReloadOrStop = { if (tab.loading) vm.stop() else vm.reload() },
-                        onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
-                        onAi = { aiSheet = true },
-                        extraActions = extraToolbarActions,
-                        shields = { VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
-                    )
-                }
-            }
-            if (prefs.barPosition == BarPosition.Top) bar()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(
-                    factory = { ctx -> GeckoView(ctx).also { geckoView = it } },
-                    update = { view ->
-                        if (view.session != tab.session) {
-                            view.releaseSession()
-                            view.setSession(tab.session)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (tab.isNewTab) {
+        Box(
+            Modifier.fillMaxSize().then(
+                when {
+                    noChrome -> Modifier
+                    // Bottom bar: the page runs under the gesture handle once the bar slides away;
+                    // only 3-button navigation keeps its own strip.
+                    bottomBar -> Modifier.statusBarsPadding().windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom))
+                    else -> Modifier.statusBarsPadding().navigationBarsPadding()
+                },
+            ).clipToBounds(),
+        ) {
+            AndroidView(
+                factory = { ctx -> DhaalGeckoView(ctx).also { geckoView = it; it.onAnyTouch = bar::onTouch } },
+                update = { view ->
+                    if (view.session != tab.session) {
+                        view.releaseSession()
+                        view.setSession(tab.session)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (tab.isNewTab) {
+                val barDp = with(density) { bar.maxPx.toDp() }
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(bottom = if (bottomBar) barDp else 0.dp, top = if (bottomBar) 0.dp else barDp)) {
                     NewTabPage(
                         private = tab.private,
                         topSites = if (prefs.showTopSites) topSites else emptyList(),
@@ -148,15 +179,50 @@ fun BrowserScreen(
                         onVpn = { vpnSheet = true },
                     )
                 }
-                // Dhaal's gesture controls over a fullscreen video (not in the small PiP window).
-                if (tab.appMode && !tab.fullscreen && !inPip) AppModeExit { tab.appMode = false }
-                if (tab.fullscreen && tab.media != null && !inPip) {
-                    VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })
+            }
+            // Dhaal's gesture controls over a fullscreen video (not in the small PiP window).
+            if (tab.appMode && !tab.fullscreen && !inPip) AppModeExit { tab.appMode = false }
+            if (tab.fullscreen && tab.media != null && !inPip) {
+                VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })
+            }
+
+            if (!noChrome) {
+                val toolbar: @Composable () -> Unit = {
+                    Box(Modifier.onSizeChanged { if (it.height > 0) bar.maxPx = it.height }) {
+                        Toolbar(
+                            tab = tab,
+                            tabCount = vm.tabs.count { it.private == tab.private },
+                            onAddress = { overlay = Overlay.Search },
+                            onSiteInfo = { siteInfo = true },
+                            onBack = { if (!vm.back()) onExit() },
+                            onForward = vm::forward,
+                            onHome = { tab.url = app.dhaal.browser.NEW_TAB; tab.title = "" },
+                            onTabs = { captureThumbnail(); overlay = Overlay.Tabs },
+                            onMenu = { menu = true },
+                            onReloadOrStop = { if (tab.loading) vm.stop() else vm.reload() },
+                            onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
+                            onAi = { aiSheet = true },
+                            extraActions = extraToolbarActions,
+                            shields = { VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
+                            bottom = bottomBar,
+                        )
+                    }
+                }
+                // Find / Zoom and the bottom toolbar slide together over the bottom of the page.
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .graphicsLayer { translationY = if (bottomBar && !keyboardHides) bar.offset else 0f },
+                ) {
+                    Column(Modifier.onSizeChanged { extraPx = it.height }) {
+                        FindBar(vm)
+                        ZoomBar(vm)
+                    }
+                    if (bottomBar && !keyboardHides) toolbar()
+                }
+                if (!bottomBar && !keyboardHides) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().graphicsLayer { translationY = -bar.offset }) { toolbar() }
                 }
             }
-            FindBar(vm)
-            ZoomBar(vm)
-            if (prefs.barPosition == BarPosition.Bottom) Box(Modifier.then(if (showBar) Modifier.navigationBarsPadding() else Modifier)) { bar() }
         }
     }
 

@@ -59,8 +59,9 @@ class Tab(
     var zoom by mutableStateOf<Int?>(null)
     /** "Use as app": this site full screen with no browser bars, until you leave app mode. */
     var appMode by mutableStateOf(false)
-    /** Toolbar tucked away while scrolling down a page (comes back on scroll up). */
-    var barHidden by mutableStateOf(false)
+    /** Counts page loads, so the dynamic toolbar comes back whenever a new page starts. */
+    var pageStarts by mutableStateOf(0)
+    /** Last scroll position Gecko reported (CSS px), for the toolbar's scroll deltas. */
     var lastScrollY = 0
 
     val isNewTab: Boolean get() = url == NEW_TAB

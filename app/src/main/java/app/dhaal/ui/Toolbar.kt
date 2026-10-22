@@ -1,6 +1,12 @@
 package app.dhaal.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,17 +75,18 @@ fun Toolbar(
     onAi: () -> Unit = {},
     extraActions: @Composable () -> Unit = {},
     shields: @Composable () -> Unit = {},
+    bottom: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val shape = if (bottom) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp) else RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
     Surface(
         color = scheme.surfaceContainerLow, shadowElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        modifier = Modifier.border(1.dp, scheme.outlineVariant, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
+        shape = shape,
+        modifier = Modifier.border(1.dp, scheme.outlineVariant, shape),
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            AnimatedVisibility(tab.loading) {
-                LinearProgressIndicator(progress = { tab.progress }, modifier = Modifier.fillMaxWidth().height(2.dp), drawStopIndicator = {}, gapSize = 0.dp)
-            }
+        // The bar's height never changes (the dynamic toolbar tells Gecko this height once).
+        Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().then(if (bottom) Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).exclude(WindowInsets.tappableElement)) else Modifier)) {
             var drag by remember { mutableFloatStateOf(0f) }
             var dragY by remember { mutableFloatStateOf(0f) }
             Row(
@@ -148,6 +155,13 @@ fun Toolbar(
                 IconButton(onClick = onTabs) { TabCounter(tabCount) }
                 IconButton(onClick = onMenu) { Icon(Icons.Rounded.MoreVert, "Menu") }
             }
+        }
+        // Loading line drawn over the bar's edge, so it never changes the bar's height.
+        if (tab.loading) LinearProgressIndicator(
+            progress = { tab.progress },
+            modifier = Modifier.align(if (bottom) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth().height(2.dp),
+            drawStopIndicator = {}, gapSize = 0.dp,
+        )
         }
     }
 }
