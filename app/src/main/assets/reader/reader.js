@@ -233,8 +233,10 @@ async function shrink(blob) {
 function applyChrome() {
     const b = document.body
     for (const k of Object.keys(THEMES)) b.classList.toggle('theme-' + k, S.theme === k)
-    b.classList.toggle('fxl-night', isFixed && (S.theme === 'night' || S.theme === 'amoled'))
-    b.classList.toggle('fxl-sepia', isFixed && S.theme === 'sepia')
+    // PDFs get the theme by a colour filter; comic pages keep their colours.
+    const tint = isFixed && init?.book?.format === 'pdf'
+    b.classList.toggle('fxl-night', tint && (S.theme === 'night' || S.theme === 'amoled'))
+    b.classList.toggle('fxl-sepia', tint && S.theme === 'sepia')
 }
 
 function applySettings() {
@@ -327,7 +329,7 @@ function onRelocate(d) {
     const pct = Math.round(fraction * 100)
     $('#p-pct').textContent = `${pct}%`
     let left = ''
-    if (location?.total) {
+    if (location?.total && !isFixed) {
         const now = Date.now()
         if (prevLoc != null && location.current > prevLoc && location.current - prevLoc <= 4) {
             const dt = (now - prevLocAt) / 60000
