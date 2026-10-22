@@ -47,6 +47,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -228,6 +231,28 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
             item { Toggle("Encrypted DNS (DNS-over-HTTPS)", "Hides the sites you look up from your network/ISP, but sends the lookups to Cloudflare. Takes effect after restarting Dhaal.", p.doh) { v -> set { it.copy(doh = v) } } }
             item { Toggle("Clear data when closing Dhaal", "History, cookies, cache and open tabs are deleted when you close the app from Recents", p.clearOnExit) { v -> set { it.copy(clearOnExit = v) } } }
             item { Toggle("Show frequently visited sites", "Shortcuts on the new-tab page. Long-press one to remove it, or use Clear.", p.showTopSites) { v -> set { it.copy(showTopSites = v) } } }
+
+            item { Group("Storage") }
+            item {
+                // The engine's cache of pages, images and video, with its size on the phone.
+                var cacheMb by remember { mutableStateOf<Long?>(null) }
+                var clearing by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
+                LaunchedEffect(Unit) { cacheMb = vm.cacheSizeMb() }
+                SettingRow(
+                    if (clearing) "Clearing cache…" else "Clear cache" + (cacheMb?.let { " ($it MB)" } ?: ""),
+                    "Saved copies of pages, images and videos. Sites load again from the network; logins, history and settings stay.",
+                ) {
+                    if (clearing) return@SettingRow
+                    clearing = true
+                    scope.launch {
+                        vm.clearCache()
+                        cacheMb = vm.cacheSizeMb()
+                        clearing = false
+                        android.widget.Toast.makeText(context, "Cache cleared", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
 
             item { Group("About") }
             item {
