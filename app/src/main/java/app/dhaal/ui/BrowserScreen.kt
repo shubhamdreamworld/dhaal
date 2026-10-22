@@ -62,6 +62,8 @@ fun BrowserScreen(
     inPip: Boolean = false,
     shields: @Composable (app.dhaal.browser.Tab) -> Unit = {},
     extraToolbarActions: @Composable () -> Unit = {},
+    /** More "/" actions for the command bar (a hook for other features, e.g. the reader). */
+    extraCommands: List<ExtraCommand> = emptyList(),
 ) {
     val prefs by vm.prefs.state.collectAsState()
     val tab = vm.selected
@@ -74,6 +76,7 @@ fun BrowserScreen(
     var aiTask by remember { mutableStateOf<app.dhaal.ai.AiTask?>(null) }
     var aiQuestion by remember { mutableStateOf<String?>(null) }
     var aiBackdrop by remember { mutableStateOf<Bitmap?>(null) }
+    var clearAsk by remember { mutableStateOf(false) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     val topSites by vm.topSites.collectAsState()
     val bookmarked by vm.bookmarkedUrls.collectAsState()
@@ -116,6 +119,28 @@ fun BrowserScreen(
                     aiBackdrop = Bitmap.createScaledBitmap(bmp, bmp.width / 4, bmp.height / 4, true)
                 }
             }
+        }
+    }
+
+    /** "/" actions from the command bar. */
+    fun runCommand(c: Command) {
+        when (c) {
+            Command.Ai -> openAi()
+            Command.Summarize -> openAi(task = app.dhaal.ai.AiTask.Summary)
+            Command.NewTab -> vm.newTab()
+            Command.NewPrivate -> vm.newTab(private = true)
+            Command.Find -> vm.find("")
+            Command.Zoom -> { vm.find(null); vm.zoomBar = true }
+            Command.Tabs -> { captureThumbnail(); overlay = Overlay.Tabs }
+            Command.Bookmark -> vm.toggleBookmark()
+            Command.Bookmarks -> overlay = Overlay.Bookmarks
+            Command.History -> overlay = Overlay.History
+            Command.Downloads -> onDownloads()
+            Command.Share -> onShare(tab.url)
+            Command.Desktop -> vm.toggleDesktop()
+            Command.UseAsApp -> { tab.appMode = true; appChrome.reveal(withHint = true) }
+            Command.Settings -> overlay = Overlay.Settings
+            Command.ClearData -> clearAsk = true
         }
     }
 
@@ -273,7 +298,12 @@ fun BrowserScreen(
     }
 
     when (overlay) {
-        Overlay.Search -> SearchOverlay(vm, if (tab.isNewTab) "" else tab.url, tab.private) { overlay = Overlay.None }
+        Overlay.Search -> CommandBar(
+            vm, if (tab.isNewTab) "" else tab.url, tab,
+            onAskAi = { q -> openAi(question = q) },
+            onCommand = { c -> runCommand(c) },
+            extraCommands = extraCommands,
+        ) { overlay = Overlay.None }
         Overlay.Tabs -> TabsGrid(vm) { overlay = Overlay.None }
         Overlay.History -> HistoryPage(vm, onOpen = { vm.load(it); overlay = Overlay.None }) { overlay = Overlay.None }
         Overlay.Bookmarks -> BookmarksPage(vm, onOpen = { vm.load(it); overlay = Overlay.None }) { overlay = Overlay.None }
@@ -299,6 +329,20 @@ fun BrowserScreen(
             MenuAction.Settings -> overlay = Overlay.Settings
         }
     }
+    if (clearAsk) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { clearAsk = false },
+        title = { androidx.compose.material3.Text("Clear browsing data?") },
+        text = { androidx.compose.material3.Text("History, cookies, site data and cache from all time. Open tabs stay open.") },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                clearAsk = false
+                vm.runtime.storageController.clearData(org.mozilla.geckoview.StorageController.ClearFlags.ALL)
+                vm.clearHistory()
+                android.widget.Toast.makeText(context, "Browsing data cleared", android.widget.Toast.LENGTH_SHORT).show()
+            }) { androidx.compose.material3.Text("Clear") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { clearAsk = false }) { androidx.compose.material3.Text("Cancel") } },
+    )
     if (siteInfo) SiteInfoSheet(vm, tab) { siteInfo = false }
     if (shieldsSheet) ShieldsSheet(
         vm.shields, tab, tab.shieldsOn,
