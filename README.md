@@ -10,4 +10,8 @@ privacy lock-down (no telemetry or background connections), app lock (PIN + fing
 Next: video (phase 3), VPN (Tor / WireGuard, phase 3b).
 
 Build: `JAVA_HOME=/d/tools/jdk17 ./gradlew :app:assembleDebug` (needs SDK platform 37.2).
-Licence: GPLv3 (bundles uBlock Origin, GPLv3). GeckoView is MPL-2.0.
+Reader: menu → Reader view and Library (EPUB, PDF, MOBI/AZW3, FB2, CBZ, TXT; free catalogs; read aloud).
+
+Licence: GPLv3 (bundles uBlock Origin, GPLv3). GeckoView is MPL-2.0. The reader bundles foliate-js (MIT),
+pdf.js (Apache-2.0), zip.js (BSD-3-Clause), fflate (MIT) and Readability (Apache-2.0): see
+app/src/main/assets/reader/licenses/NOTICE.txt.
