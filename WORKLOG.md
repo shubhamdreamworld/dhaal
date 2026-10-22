@@ -97,6 +97,29 @@ minute there). Video speed still to be tried on a real video. The original notes
 
 After the fix, commit everything above (message idea: "Nova UI, in-browser app mode, on-device AI").
 
+## Performance pass (branch `perf`, 2026-10-23)
+
+Owner: "optimise full all so it doesn't take too much infrastructure like CPU, RAM, ROM of the smartphone".
+Measured on the OPPO CPH2251 (8 GB) with a side-by-side debug build `app.dhaal.perf`
+(`applicationIdSuffix = ".perf"` in the debug buildType, kept out of commits).
+
+- **Engine prefs** (`PrivacyLockdown`): media cache 256 MB disk / 32 MB per stream / 128 MB total,
+  MSE 80/15 MB, page cache 256 MB disk / 16 MB RAM, `fission.webContentIsolationStrategy` 2
+  (only high-value sites get their own process), no prelaunched process, no bfcache, image
+  surface cache 64/128 MB. GeckoView itself sets `dom.ipc.processCount` = 2: don't override it upward.
+- **Tabs** (`BrowserViewModel`): idle background tabs (10 min) and, on memory pressure, all but
+  the selected one close their GeckoSession and come back from `SessionState`. Never: selected,
+  media (background play), private. Restored tabs are not opened until selected.
+- **AI** (`DhaalAi`): model closed 60 s after the last answer and at once when Dhaal goes to the
+  background (answers are cancelled then). Settings → AI → Dhaal model: Standard / Lite
+  (SmolLM 135M .task, 159 MB).
+- **CPU**: the new-tab glow/aurora were infinite animations (~86% of a core while the new-tab
+  page was on screen). Now still. AI mark, caret, VPN pulse, video clock only when needed.
+- **Settings → Storage**: clear the engine cache, with its size.
+- **Not done**: `useLegacyPackaging = false` would save ~90 MB installed (the libs are extracted
+  next to the APK today) but doubles the download (arm64 APK 123 → 262 MB). Owner's call.
+  GeckoView always starts its crash-helper process (~90 MB PSS); the library can't be dropped.
+
 ## Still to do
 
 1. **Test**:
