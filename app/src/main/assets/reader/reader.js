@@ -322,7 +322,8 @@ const fmtMin = m => m < 1 ? 'under a minute' : m < 60 ? `${Math.round(m)} min` :
 function onRelocate(d) {
     lastLoc = d
     lastAct = Date.now()
-    const { fraction = 0, location, tocItem, pageItem, section } = d
+    const { location, tocItem, pageItem, section } = d
+    const fraction = Number.isFinite(d.fraction) ? d.fraction : 0
     $('#slider').value = fraction
     const pct = Math.round(fraction * 100)
     $('#p-pct').textContent = `${pct}%`
@@ -770,7 +771,7 @@ function changed() {
 $('#b-more').onclick = () => {
     const body = openSheet('More')
     const items = [
-        ['ai', '✦ Summarize this chapter', () => summarizeChapter()],
+        ['ai', 'Summarize this chapter', () => summarizeChapter()],
         ['scroll', autoTimer ? 'Stop auto-scroll' : 'Auto-scroll', () => { closeSheet(); toggleAuto() }],
         ['start', 'Go to the beginning', () => { closeSheet(); view.goToTextStart?.() ?? view.goTo(0) }],
         ['info', 'About this book', () => showInfo()],

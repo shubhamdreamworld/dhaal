@@ -33,26 +33,32 @@ object ReaderLink {
         synchronized(waiting) { waiting += ready }
         if (installing) return
         installing = true
-        runtime.webExtensionController.ensureBuiltIn("resource://android/assets/reader/", ID).accept({ ext ->
-            if (ext == null) return@accept
-            ext.setMessageDelegate(object : WebExtension.MessageDelegate {
-                override fun onConnect(p: WebExtension.Port) {
-                    Log.i("Reader", "reader extension connected")
-                    port = p
-                    p.setDelegate(object : WebExtension.PortDelegate {
-                        override fun onPortMessage(message: Any, p2: WebExtension.Port) { onMessage(message) }
-                        override fun onDisconnect(p2: WebExtension.Port) { if (port === p2) port = null }
-                    })
-                    val w = synchronized(portWaiters) { portWaiters.toList().also { portWaiters.clear() } }
-                    w.forEach { runCatching { it() } }
-                }
-            }, "dhaal_reader")
-            // Reader view also works on private tabs (the article is shown, never stored).
-            runCatching { runtime.webExtensionController.setAllowedInPrivateBrowsing(ext, true) }
+        val controller = runtime.webExtensionController
+        fun ready(ext: WebExtension) {
+            ext.setMessageDelegate(messages, "dhaal_reader")
             extension = ext
             val w = synchronized(waiting) { waiting.toList().also { waiting.clear() } }
             w.forEach { runCatching { it(ext) } }
+        }
+        controller.ensureBuiltIn("resource://android/assets/reader/", ID).accept({ ext ->
+            if (ext == null) return@accept
+            // Reader view also works on private tabs (the article is shown, never stored). Changing
+            // this restarts the extension, so only once, and the delegate goes on the new object.
+            if (ext.metaData.allowedInPrivateBrowsing) ready(ext)
+            else controller.setAllowedInPrivateBrowsing(ext, true).accept({ e -> ready(e ?: ext) }, { ready(ext) })
         }, { e -> installing = false; Log.e("Reader", "Reader extension failed to install", e) })
+    }
+
+    private val messages = object : WebExtension.MessageDelegate {
+        override fun onConnect(p: WebExtension.Port) {
+            port = p
+            p.setDelegate(object : WebExtension.PortDelegate {
+                override fun onPortMessage(message: Any, p2: WebExtension.Port) { onMessage(message) }
+                override fun onDisconnect(p2: WebExtension.Port) { if (port === p2) port = null }
+            })
+            val w = synchronized(portWaiters) { portWaiters.toList().also { portWaiters.clear() } }
+            w.forEach { runCatching { it() } }
+        }
     }
 
     /** reader.html for page [rid]. */

@@ -14,7 +14,8 @@ let app = null;
 const pages = new Map(); // rid -> port
 
 function toApp(m) {
-  try { if (app) app.postMessage(m); } catch (e) {}
+  // A JSON round trip turns NaN and Infinity into null: GeckoView crashes the app on them.
+  try { if (app) app.postMessage(JSON.parse(JSON.stringify(m))); } catch (e) {}
 }
 
 browser.runtime.onConnect.addListener(port => {
