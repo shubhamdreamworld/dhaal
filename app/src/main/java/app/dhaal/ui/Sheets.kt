@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -81,13 +82,14 @@ import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
 import java.util.Date
 
-enum class MenuAction { NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Desktop, Bookmark, Share, UseAsApp, Settings }
+enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Desktop, Bookmark, Share, UseAsApp, Settings }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (MenuAction) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         val items = listOf(
+            Triple(MenuAction.Forward, Icons.AutoMirrored.Rounded.ArrowForward, "Forward"),
             Triple(MenuAction.NewTab, Icons.Rounded.Add, "New tab"),
             Triple(MenuAction.NewPrivate, Icons.Rounded.Masks, "Private tab"),
             Triple(MenuAction.Bookmarks, Icons.Rounded.Bookmarks, "Bookmarks"),
@@ -99,7 +101,7 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Share, Icons.Rounded.Share, "Share"),
             Triple(MenuAction.UseAsApp, Icons.Rounded.InstallMobile, "Use as app"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
-        ).filter { (a, _, _) -> !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp)) }
+        ).filter { (a, _, _) -> !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp) || a == MenuAction.Forward && !tab.canGoForward) }
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             items(items, key = { it.first }) { (action, icon, label) ->
                 Column(

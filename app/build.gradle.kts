@@ -99,6 +99,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.tor.android)
     implementation(libs.iptproxy)
+    implementation(libs.mediapipe.genai)
+    implementation(libs.mlkit.genai.prompt)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
 }

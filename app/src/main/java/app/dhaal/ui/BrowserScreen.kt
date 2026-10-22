@@ -59,6 +59,7 @@ fun BrowserScreen(
     var siteInfo by remember { mutableStateOf(false) }
     var shieldsSheet by remember { mutableStateOf(false) }
     var vpnSheet by remember { mutableStateOf(false) }
+    var aiSheet by remember { mutableStateOf(false) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     val topSites by vm.topSites.collectAsState()
     val bookmarked by vm.bookmarkedUrls.collectAsState()
@@ -87,6 +88,8 @@ fun BrowserScreen(
     BackHandler {
         when {
             tab.fullscreen -> tab.session.exitFullScreen()
+            // In app mode Back goes back in the site; at the start it leaves app mode, not Dhaal.
+            tab.appMode && !tab.canGoBack -> tab.appMode = false
             vm.findQuery != null -> vm.find(null)
             overlay != Overlay.None -> overlay = Overlay.None
             !vm.back() -> onExit()
@@ -94,10 +97,10 @@ fun BrowserScreen(
     }
 
     val imeOpen = WindowInsets.isImeVisible
-    val showBar = !tab.fullscreen && !(imeOpen && !tab.isNewTab) && !(tab.barHidden && !tab.isNewTab && vm.findQuery == null)
+    val showBar = !tab.fullscreen && !tab.appMode && !(imeOpen && !tab.isNewTab) && !(tab.barHidden && !tab.isNewTab && vm.findQuery == null)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().then(if (tab.fullscreen) Modifier else Modifier.statusBarsPadding())) {
+        Column(Modifier.fillMaxSize().then(if (tab.fullscreen || tab.appMode) Modifier else Modifier.statusBarsPadding())) {
             val bar: @Composable () -> Unit = {
                 AnimatedVisibility(showBar, enter = fadeIn() + slideInVertically { if (prefs.barPosition == BarPosition.Bottom) it else -it }, exit = fadeOut() + slideOutVertically { if (prefs.barPosition == BarPosition.Bottom) it else -it }) {
                     Toolbar(
@@ -112,8 +115,9 @@ fun BrowserScreen(
                         onMenu = { menu = true },
                         onReloadOrStop = { if (tab.loading) vm.stop() else vm.reload() },
                         onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
-                        extraActions = { VpnButton(vm.vpn) { vpnSheet = true }; extraToolbarActions() },
-                        shields = { ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
+                        onAi = { aiSheet = true },
+                        extraActions = extraToolbarActions,
+                        shields = { VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
                     )
                 }
             }
@@ -135,6 +139,7 @@ fun BrowserScreen(
                         topSites = if (prefs.showTopSites) topSites else emptyList(),
                         onRemoveSite = { host -> vm.deleteSite(host) },
                         onClearSites = { vm.clearHistory() },
+                        onAi = { aiSheet = true },
                         onSearch = { overlay = Overlay.Search },
                         onOpen = { vm.load(it) },
                         blocked = if (prefs.showStats) vm.shields.totalBlocked else 0,
@@ -143,6 +148,7 @@ fun BrowserScreen(
                     )
                 }
                 // Dhaal's gesture controls over a fullscreen video (not in the small PiP window).
+                if (tab.appMode && !tab.fullscreen && !inPip) AppModeExit { tab.appMode = false }
                 if (tab.fullscreen && tab.media != null && !inPip) {
                     VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })
                 }
@@ -164,6 +170,7 @@ fun BrowserScreen(
     if (menu) MenuSheet(tab, tab.url in bookmarked, onDismiss = { menu = false }) { action ->
         menu = false
         when (action) {
+            MenuAction.Forward -> vm.forward()
             MenuAction.NewTab -> vm.newTab()
             MenuAction.NewPrivate -> vm.newTab(private = true)
             MenuAction.Bookmarks -> overlay = Overlay.Bookmarks
@@ -173,10 +180,7 @@ fun BrowserScreen(
             MenuAction.Desktop -> vm.toggleDesktop()
             MenuAction.Bookmark -> vm.toggleBookmark()
             MenuAction.Share -> onShare(tab.url)
-            MenuAction.UseAsApp -> scope.launch {
-                val ok = app.dhaal.browser.WebApps.install(context, vm.runtime, tab)
-                android.widget.Toast.makeText(context, if (ok) "Added to your home screen. Open it like any app." else "Your launcher doesn't allow adding shortcuts", android.widget.Toast.LENGTH_LONG).show()
-            }
+            MenuAction.UseAsApp -> tab.appMode = true
             MenuAction.Settings -> overlay = Overlay.Settings
         }
     }
@@ -195,6 +199,7 @@ fun BrowserScreen(
         onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() },
         onDismiss = { vpnSheet = false },
     )
+    if (aiSheet) AiSheet((context.applicationContext as app.dhaal.DhaalApp).ai, tab, vm.tabs.filter { !it.private }) { aiSheet = false }
     UboPopupSheet(vm.shields)
     PromptHost(vm, onPickFiles)
 }

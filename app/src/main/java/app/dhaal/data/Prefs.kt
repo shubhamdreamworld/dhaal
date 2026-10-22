@@ -21,8 +21,8 @@ val SearchEngines = listOf(
 )
 
 enum class BarPosition { Bottom, Top }
-/** Future = the 26th-century neon look (default). */
-enum class ThemeMode(val label: String) { Future("Future"), System("System"), Light("Light"), Dark("Dark") }
+/** Future = the "Nova" look: clean dark with one accent (default). */
+enum class ThemeMode(val label: String) { Future("Nova"), System("System"), Light("Light"), Dark("Dark") }
 
 data class PrefsState(
     val onboarded: Boolean = false,

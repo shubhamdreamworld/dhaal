@@ -15,13 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.dhaal.data.ThemeMode
-import app.dhaal.R
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 
 /** Brand: deep teal + shield gold (from the icon). */
 private val Teal = Color(0xFF0E7C66)
@@ -56,56 +51,29 @@ private val DhaalType = Typography().run {
     )
 }
 
-// ---- Future: the 26th-century look (deep space, neon, glass) --------------------------------
+// ---- Nova: the default look. Clean dark, one glowing accent (Brave-like calm, futuristic light) ----
 
-object Neon {
-    val Cyan = Color(0xFF00F0FF)
-    val Violet = Color(0xFFB14BFF)
-    val Magenta = Color(0xFFFF3DCB)
-    val Amber = Color(0xFFFFC857)
-    val Space = Color(0xFF05060F)
-    val Glass = Color(0xFF0D1230)
+object Nova {
+    /** The one accent: electric violet. */
+    val Accent = Color(0xFF8B7CFF)
+    val AccentSoft = Color(0xFFB6ADFF)
+    val Bg = Color(0xFF0B0D12)
+    val Green = Color(0xFF3DDC97)
 }
 
-private val FutureScheme = darkColorScheme(
-    primary = Neon.Cyan, onPrimary = Color(0xFF00181C), primaryContainer = Color(0xFF00363D), onPrimaryContainer = Color(0xFF9DF7FF),
-    secondary = Neon.Violet, onSecondary = Color(0xFF1E0033), secondaryContainer = Color(0xFF3A1460), onSecondaryContainer = Color(0xFFEBD4FF),
-    tertiary = Neon.Magenta, onTertiary = Color(0xFF2E0020), tertiaryContainer = Color(0xFF5C0F45), onTertiaryContainer = Color(0xFFFFD6EF),
-    background = Neon.Space, onBackground = Color(0xFFE6F1FF),
-    surface = Neon.Space, onSurface = Color(0xFFE6F1FF), onSurfaceVariant = Color(0xFF8EA3C7),
-    surfaceContainerLowest = Color(0xFF03040A), surfaceContainerLow = Color(0xFF080B1A), surfaceContainer = Color(0xFF0B0F24),
-    surfaceContainerHigh = Color(0xFF111735), surfaceContainerHighest = Color(0xFF171F45),
-    outline = Color(0xFF2A3A6B), outlineVariant = Color(0xFF1C2850), error = Color(0xFFFF5370),
+private val NovaScheme = darkColorScheme(
+    primary = Nova.Accent, onPrimary = Color(0xFF14102E), primaryContainer = Color(0xFF2A2456), onPrimaryContainer = Color(0xFFE2DDFF),
+    secondary = Nova.AccentSoft, onSecondary = Color(0xFF1C1640), secondaryContainer = Color(0xFF262236), onSecondaryContainer = Color(0xFFE2DDFF),
+    tertiary = Color(0xFF6FD3FF), onTertiary = Color(0xFF00283A),
+    background = Nova.Bg, onBackground = Color(0xFFE9EBF1),
+    surface = Nova.Bg, onSurface = Color(0xFFE9EBF1), onSurfaceVariant = Color(0xFF9AA2B1),
+    surfaceContainerLowest = Color(0xFF07080C), surfaceContainerLow = Color(0xFF101319), surfaceContainer = Color(0xFF13161D),
+    surfaceContainerHigh = Color(0xFF1A1E27), surfaceContainerHighest = Color(0xFF222733),
+    outline = Color(0xFF3A4152), outlineVariant = Color(0xFF242A36), error = Color(0xFFFF6B7A),
 )
 
-private val Orbitron = FontFamily(
-    Font(R.font.orbitron, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-    Font(R.font.orbitron, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-    Font(R.font.orbitron, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900))),
-)
-private val Exo = FontFamily(
-    Font(R.font.exo2, FontWeight.Light, variationSettings = FontVariation.Settings(FontVariation.weight(300))),
-    Font(R.font.exo2, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-    Font(R.font.exo2, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-    Font(R.font.exo2, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-    Font(R.font.exo2, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-)
-
-/** Orbitron for headings and labels, Exo 2 for reading. */
-private val FutureType = Typography().run {
-    fun TextStyle.display(w: FontWeight = FontWeight.Bold, ls: Float = 0.06f) = copy(fontFamily = Orbitron, fontWeight = w, letterSpacing = (ls * fontSize.value).sp)
-    fun TextStyle.body() = copy(fontFamily = Exo)
-    copy(
-        displayLarge = displayLarge.display(FontWeight.Black), displayMedium = displayMedium.display(FontWeight.Black), displaySmall = displaySmall.display(FontWeight.Black, 0.02f),
-        headlineLarge = headlineLarge.display(), headlineMedium = headlineMedium.display(), headlineSmall = headlineSmall.display(),
-        titleLarge = titleLarge.display(), titleMedium = titleMedium.display(FontWeight.Medium, 0.04f), titleSmall = titleSmall.display(FontWeight.Medium, 0.08f),
-        labelLarge = labelLarge.display(FontWeight.Medium, 0.08f), labelMedium = labelMedium.display(FontWeight.Medium, 0.1f), labelSmall = labelSmall.display(FontWeight.Medium, 0.12f),
-        bodyLarge = bodyLarge.body(), bodyMedium = bodyMedium.body(), bodySmall = bodySmall.body(),
-    )
-}
-
-/** True while the Future look is on, so screens can add their neon extras. */
-val LocalFuture = staticCompositionLocalOf { false }
+/** True while the Nova look is on, so screens can use its layout. */
+val LocalNova = staticCompositionLocalOf { false }
 
 @Composable
 fun DhaalTheme(mode: ThemeMode, private: Boolean, content: @Composable () -> Unit) {
@@ -118,12 +86,12 @@ fun DhaalTheme(mode: ThemeMode, private: Boolean, content: @Composable () -> Uni
     val future = mode == ThemeMode.Future
     val scheme: ColorScheme = when {
         private -> PrivateScheme
-        future -> FutureScheme
+        future -> NovaScheme
         Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> DarkBrand
         else -> LightBrand
     }
-    CompositionLocalProvider(LocalFuture provides (future && !private)) {
-        MaterialTheme(colorScheme = scheme, typography = if (future) FutureType else DhaalType, content = content)
+    CompositionLocalProvider(LocalNova provides (future && !private)) {
+        MaterialTheme(colorScheme = scheme, typography = DhaalType, content = content)
     }
 }

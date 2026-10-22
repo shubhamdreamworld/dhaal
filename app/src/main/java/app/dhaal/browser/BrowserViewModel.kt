@@ -107,7 +107,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         attachDelegates(tab)
         shields.attach(tab)
         WebMedia.attach(getApplication(), tab)
-        vpn.withExtension { WebMedia.attachSpeed(tab, it) }
+        vpn.withExtension { WebMedia.attachSpeed(tab, it); app.dhaal.ai.PageReader.attach(tab, it) }
         if (!s.isOpen) s.open(runtime)
         tabs.add(if (parentId != null) (tabs.indexOfFirst { it.id == parentId } + 1).coerceIn(0, tabs.size) else tabs.size, tab)
         if (lazy && !select) tab.lazyLoad = true else if (!tab.isNewTab && session == null) s.loadUri(url)
@@ -136,6 +136,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         if (idx < 0) return
         val tab = tabs.removeAt(idx)
         WebMedia.closed(tab)
+        app.dhaal.ai.PageReader.forget(tab)
         tab.session.close()
         if (selectedId == id) {
             val next = tab.parentId?.let { p -> tabs.firstOrNull { it.id == p } }
@@ -300,7 +301,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null || url == "about:blank" && tab.isNewTab) return
-                if (android.net.Uri.parse(url).host != android.net.Uri.parse(tab.url).host) tab.manifest = null
                 tab.url = url
                 // The tracking-protection exception for this site arrives with the location change.
                 tab.trackingPermission = perms.firstOrNull { it.permission == org.mozilla.geckoview.GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
@@ -353,7 +353,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { tab.fullscreen = fullScreen }
 
-            override fun onWebAppManifest(session: GeckoSession, manifest: org.json.JSONObject) { tab.manifest = manifest }
 
             override fun onCloseRequest(session: GeckoSession) { closeTab(tab.id) }
 

@@ -79,13 +79,14 @@ fun NewTabPage(
     onOpen: (String) -> Unit,
     onRemoveSite: (String) -> Unit = {},
     onClearSites: () -> Unit = {},
+    onAi: () -> Unit = {},
     blocked: Long = 0,
     vpn: Vpn? = null,
     onVpn: () -> Unit = {},
     statsCard: @Composable () -> Unit = {},
 ) {
-    if (LocalFuture.current) {
-        FutureHome(topSites, onSearch, onOpen, blocked, vpn, onVpn, onRemoveSite, onClearSites)
+    if (LocalNova.current) {
+        NovaHome(topSites, onSearch, onOpen, blocked, vpn, onVpn, onRemoveSite, onClearSites, onAi)
         return
     }
     val scheme = MaterialTheme.colorScheme

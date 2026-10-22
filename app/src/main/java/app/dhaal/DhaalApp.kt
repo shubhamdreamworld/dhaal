@@ -15,6 +15,9 @@ class DhaalApp : Application() {
     /** The built-in Tor VPN; lives as long as the process so the tunnel survives screen changes. */
     val vpn by lazy { app.dhaal.browser.Vpn(this, runtime).also { it.install() } }
 
+    /** On-device AI (built-in Gemini Nano or Dhaal's downloadable model). */
+    val ai by lazy { app.dhaal.ai.DhaalAi(this) }
+
     val runtime: GeckoRuntime by lazy {
         val p = prefs.value
         // Dhaal's own profile, with the "nothing leaves the phone" prefs in user.js.

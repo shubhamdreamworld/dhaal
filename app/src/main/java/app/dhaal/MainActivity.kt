@@ -63,14 +63,14 @@ class MainActivity : FragmentActivity() {
         setContent {
             val prefs by vm.prefs.state.collectAsState()
             val private = vm.selected?.private == true
-            val fullscreen = vm.selected?.fullscreen == true
+            val fullscreen = vm.selected?.fullscreen == true || vm.selected?.appMode == true
             // Private tabs: no screenshots or screen recording, and hidden in Recents.
             val locked = vm.lock.locked
             LaunchedEffect(private, locked) {
                 if (private || locked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
             // Leaving the app during a fullscreen video shrinks it into a picture-in-picture window.
-            val playingVideo = fullscreen && vm.selected?.media?.playing == true
+            val playingVideo = vm.selected?.fullscreen == true && vm.selected?.media?.playing == true
             LaunchedEffect(playingVideo) {
                 if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams().setAutoEnterEnabled(playingVideo).build()) }
             }

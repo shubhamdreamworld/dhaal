@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
@@ -64,16 +66,15 @@ fun Toolbar(
     onMenu: () -> Unit,
     onReloadOrStop: () -> Unit,
     onSwipeTab: (Int) -> Unit,
+    onAi: () -> Unit = {},
     extraActions: @Composable () -> Unit = {},
     shields: @Composable () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
-    val future = LocalFuture.current
     Surface(
-        color = if (future) Color(0xF2080C22) else scheme.surfaceContainer, tonalElevation = 3.dp, shadowElevation = 8.dp,
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        // Future look: a neon hairline along the top edge of the dock.
-        modifier = if (future) Modifier.then(Modifier.border(1.dp, androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Neon.Cyan, Neon.Violet, Neon.Magenta, Color.Transparent)), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))) else Modifier,
+        color = scheme.surfaceContainerLow, shadowElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        modifier = Modifier.border(1.dp, scheme.outlineVariant, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
     ) {
         Column(Modifier.fillMaxWidth()) {
             AnimatedVisibility(tab.loading) {
@@ -87,8 +88,7 @@ fun Toolbar(
                     .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp)
                     .height(48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(scheme.surfaceContainerHighest)
-                    .border(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(scheme.primary.copy(alpha = 0.55f), scheme.tertiary.copy(alpha = 0.35f))), RoundedCornerShape(24.dp))
+                    .background(scheme.surfaceContainerHigh)
                     .pointerInput(tab.id) {
                         detectDragGestures(
                             onDragEnd = {
@@ -137,11 +137,15 @@ fun Toolbar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                IconButton(onClick = onForward, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Forward") }
                 IconButton(onClick = onHome) { Icon(Icons.Rounded.Home, "New tab page") }
-                extraActions()
-                // The most-used action gets a filled, expressive container (M3 Expressive).
-                Box(Modifier.size(52.dp, 40.dp).clip(RoundedCornerShape(14.dp)).background(scheme.primaryContainer).clickable(onClick = onTabs), contentAlignment = Alignment.Center) { TabCounter(tabCount) }
+                // The one accent button: Dhaal AI.
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape)
+                        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(scheme.primary, scheme.tertiary)))
+                        .clickable(onClick = onAi),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.AutoAwesome, "Dhaal AI", tint = Color.White) }
+                IconButton(onClick = onTabs) { TabCounter(tabCount) }
                 IconButton(onClick = onMenu) { Icon(Icons.Rounded.MoreVert, "Menu") }
             }
         }

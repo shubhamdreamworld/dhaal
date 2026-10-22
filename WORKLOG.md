@@ -1,0 +1,129 @@
+# Dhaal — work log (handoff notes)
+
+Last updated: 2026-10-23. Written so another agent or Claude account can continue.
+Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
+
+## What Dhaal is
+
+Dhaal ("shield") is a private Android browser.
+- Engine: GeckoView 158 (`geckoview-omni`).
+- Ad blocking: uBlock Origin built in.
+- Privacy: hardened `user.js` (nothing leaves the device).
+- Also: app lock, Tor VPN, video tools, on-device AI.
+
+The owner's priorities:
+- **Nothing leaves the phone.** No telemetry, no cloud AI, and the AI runs on the device.
+- **One-click.** No setup and no server or account to bring.
+- **Clean, futuristic, Brave-like UI.** A dark theme with one accent. The neon and space styles were tried and rejected.
+- **Android only.**
+
+## Ground rules (owner's standing instructions)
+
+- **Never `git push` or run `gh` from the Bash tool.** The `gh` account there is the wrong one (pindgrid). Push or create releases only from the owner's own terminal tabs (`gh` = shubhamdreamworld).
+- **Never commit the signing key.** `keystore/` and `keystore.properties` are git-ignored. A backup is in `C:\Users\shubh\Documents\Dhaal-signing-backup\`.
+- No piracy, and no getting around paid features (for example YouTube background play).
+- **Security work is paused.** The owner asked for it on 2026-10-23 (see "Requested, not started" below). Don't start it until they say so.
+
+## Build and test
+
+```
+JAVA_HOME=/d/tools/jdk17 ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk (x86_64 + arm64)
+JAVA_HOME=/d/tools/jdk17 ./gradlew :app:assembleRelease   # one APK per ABI, signed with keystore.properties
+```
+
+- **Toolchain:** AGP 9.4.1 (built-in Kotlin), Kotlin 2.4.20, Gradle 9.7.1.
+- **SDK:** compileSdk 37.2 (`release(37) { minorApiLevel = 2 }`), minSdk 26, targetSdk 36.
+- **Devices:**
+  - Emulator `farhop_phone` (`emulator-5554`). The owner wants the window placed middle-right on the laptop screen.
+  - USB phone OPPO CPH2251, Android 13, `MN8XRKXSEUOVU8Z9`.
+  - Both are on the IITRPR campus Wi-Fi, which DNS-blocks torproject.org.
+- **adb from Git Bash:** prefix with `MSYS_NO_PATHCONV=1` or device paths get mangled. Quote URLs containing `&` inside `adb shell "…"`.
+- **FLAG_SECURE:** the app lock and private tabs make screenshots black or empty. On the emulator, `run-as app.dhaal rm shared_prefs/lock.xml` clears the test PIN.
+
+## Done (committed)
+
+| Commit | What |
+|---|---|
+| eb58afb | 0.1 preview: browser, Shields (uBO + strict ETP, per-site toggle), privacy lock-down, app lock (PIN/biometric) |
+| 139b771 | Phase 3 video (gesture overlay, PiP, Media3 notification, bigger media cache); one-tap Tor VPN; neon UI (since replaced); release-build fixes |
+| ae87ab6 | Frequently-visited sites: long-press to remove a site (deletes that domain's history), Clear all, Settings switch |
+
+### VPN facts (hard-won, verified on both devices with check.torproject.org)
+
+- **Separate process.** tor-android's `TorService` runs in its own `:tor` process (see the manifest). Tor can only start once per process, so every route change, country change or "new identity" kills `:tor` and starts it again.
+- **Progress comes from Tor's log file,** `app_TorService/notices.log` (`Log notice file`), not the control port. The control port blocks while Tor is bootstrapping.
+- **Smart Connect** tries Direct, then obfs4, then Snowflake (via IPtProxy 5.7.0), and remembers the route that worked.
+  - Bridge lines are in `assets/tor/builtin-bridges.json`, copied from the Orbot repo.
+- **Exit country needs GeoIP.** Without the bundled `assets/tor/geoip`, Tor stalls at 45%.
+- **Routing:** the built-in extension `core@dhaal.app` routes traffic with `proxy.onRequest` to SOCKS 9050.
+  - Kill switch: requests are blocked until Tor is ready.
+  - WebRTC is off while the VPN is on.
+- WireGuard and own-proxy modes were removed at the owner's request ("one click only").
+
+## Done but NOT committed yet (working tree, builds OK, installed on both devices)
+
+1. **Nova UI**, the new default (`ThemeMode.Future`, label "Nova"):
+   - Clean dark with one violet accent (`Nova` object in `ui/Theme.kt`).
+   - New-tab page in `ui/NovaUi.kt`: "Browse privately. Ask anything.", search bar with an AI button, blocked-count pill, AI and VPN chips, round shortcuts.
+   - Toolbar: Back · Home · ✦ AI (accent) · Tabs · Menu. Forward is in the menu; the VPN and shield icons are in the address pill.
+   - The neon `FutureUi.kt` and the Orbitron/Exo fonts are deleted.
+2. **"Use as app" is now in-browser app mode.** `Tab.appMode` hides the toolbar and the system bars, and shows a floating "Exit app mode" pill (`AppModeExit` in `NovaUi.kt`). At the start of the site's history, Back leaves app mode. The home-screen shortcut version (`WebAppActivity`, `WebApps.kt`) was deleted at the owner's request.
+3. **On-device AI**, package `app.dhaal.ai`:
+   - `DhaalAi.kt` chooses the engine. **Built-in Gemini Nano** comes through ML Kit Prompt API `genai-prompt 1.0.0-beta4`, when AICore has it. Otherwise it uses the **Dhaal model**: Qwen2.5-0.5B-Instruct q8 `.task` (521 MB, Apache-2.0, not gated) from `litert-community` on Hugging Face, run by MediaPipe `tasks-genai 0.10.35`. It's downloaded with DownloadManager to `getExternalFilesDir()/models/`.
+   - Settings → AI lets you choose Automatic / Built-in / Dhaal model / Off, or delete the model.
+   - `AiTasks.kt` holds the prompts: Summarize, Key points, Explain simply, Scam check (LOOKS SAFE / BE CAREFUL / LIKELY SCAM), Hindi summary, Ask about this page, Ask anything, Tidy tabs, Improve writing.
+   - `ui/AiUi.kt` is the AI sheet (opened from the toolbar ✦ or the new-tab page).
+   - `ProcessTextActivity` puts "Dhaal AI" in Android's text-selection menu in every app. It can also replace the text in editable fields.
+   - Verified: the engine is detected (emulator: no Gemini Nano, so it falls back to the Dhaal model), the model download completes (~4 min), and the AI sheet with its chips shows.
+4. Extension `core` is at version 1.1 and adds `page.js`, which extracts the page's main text on request.
+
+## KNOWN BUG — fix first
+
+**AI page tasks say "Couldn't read this page yet".**
+- Cause: `page.js` calls `browser.runtime.connectNative("dhaal-page")` from a content script, and GeckoView logs *"Native manifests are not supported on android"*. The content-script native port never reaches `PageReader`. `media.js` (video speed) uses the same pattern, so it is probably broken too and is untested.
+- Fix:
+  - Don't use native messaging from content scripts.
+  - In `page.js` / `media.js`, use `browser.runtime.onMessage` (requests from background) and `browser.runtime.sendMessage` (replies).
+  - In `background.js`, take app requests on the existing working port `"dhaal"`, for example `{type:"read", id, max}`. Find the tab with `browser.tabs.query({active:true})`, call `browser.tabs.sendMessage(tabId, …)`, and post the result back on the port.
+  - On the app side, send through `Vpn`'s port (or give the extension its own small manager). Rewrite `PageReader` and `WebMedia.setSpeed` to use it.
+  - Bump the extension `version` so `ensureBuiltIn` updates it.
+- Then verify Summarize, Scam check and Hindi on the emulator. The model is already downloaded there. Open `https://en.m.wikipedia.org/wiki/Solar_energy` and tap ✦.
+
+After the fix, commit everything above (message idea: "Nova UI, in-browser app mode, on-device AI").
+
+## Still to do
+
+1. **Test**:
+   - app mode (enter from the menu, the exit pill, Back);
+   - text-selection AI;
+   - Tidy tabs;
+   - "Ask anything" from the new tab;
+   - the AI on the OPPO phone (slower CPU: check the speed);
+   - the YouTube sign-in fix (links that try to open the YouTube or Google apps should stay on the web; `youtubeWeb()` / `browser_fallback_url` in `BrowserViewModel.onLoadRequest`).
+2. **Release build**:
+   - `assembleRelease`, then copy to `dist/Dhaal-0.2.0-<abi>.apk`;
+   - bump `versionName` in `app/build.gradle.kts`;
+   - lint vital must pass. Fragment 1.8.9 is pinned for the ActivityResult lint.
+3. **GitHub releases.** Do this only from the owner's terminal tabs.
+   - Create the public repos `shubhamdreamworld/dhaal-releases` and `shubhamdreamworld/tunewell-releases`.
+   - `gh release create` with the APKs plus a source zip made with `git archive`, to meet the GPL (uBO and FFmpeg).
+   - Tunewell 0.4.1 APKs are ready in `D:\tunewell\dist\`.
+4. **Website `D:\apps-site`** (index.html, style.css, app.js, netlify.toml; screenshots in `img/`):
+   - It reads the GitHub releases API for download links.
+   - **Update the Dhaal section before deploying.** It still describes the old preview: WireGuard, video "coming soon", no AI. Add the VPN, video, AI and app mode, plus new screenshots of the Nova UI.
+   - Deploy from the owner's terminal: `npx --yes netlify-cli@latest deploy --prod --dir D:/apps-site --account-slug shubh971797`. Netlify account: shubh971797. Pass `--site <id>` after the first deploy, because the CLI prompts hang.
+5. **Roadmap:** `docs/DESIGN_AND_ROADMAP.md` needs entries for the AI phase and the Nova UI.
+
+## Requested, NOT started (owner said wait)
+
+- **"Top-class security":** the Wi-Fi administrator shouldn't see logs, and the IP should always be hidden.
+- Ideas so far:
+  - an "Always on" VPN plus a **Stealth mode** that never uses Direct and starts with obfs4/Snowflake, so the network can't even tell Tor is in use;
+  - telling the owner to turn on Android's randomized Wi-Fi MAC (a phone setting);
+  - explaining what the admin can still see (that the device is online, traffic volume and timing).
+- Dhaal covers only its own traffic. The whole phone would need a system VPN, for example Orbot.
+
+## Related projects on this machine
+
+- `D:\tunewell`: the Tunewell music player (0.4.1 released locally). Signing key backup: `Documents\Tunewell-signing-backup`.
+- `D:\apps-site`: the shared website for both apps (not deployed yet).

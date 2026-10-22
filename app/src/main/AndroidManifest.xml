@@ -48,20 +48,24 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- "Dhaal AI" in the text-selection menu of every app. -->
+        <activity
+            android:name=".ai.ProcessTextActivity"
+            android:exported="true"
+            android:label="Dhaal AI"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Dhaal.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- Tor runs in its own process so Dhaal can restart it cleanly (tor starts once per process). -->
         <service
             android:name="org.torproject.jni.TorService"
             android:process=":tor"
             tools:node="merge" />
-        <!-- "Use as app": each website gets its own task in Recents (one per address). -->
-        <activity
-            android:name=".WebAppActivity"
-            android:exported="false"
-            android:documentLaunchMode="intoExisting"
-            android:autoRemoveFromRecents="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
-            android:supportsPictureInPicture="true"
-            android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".browser.WebMediaService"
             android:exported="true"

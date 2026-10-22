@@ -1,7 +1,15 @@
 <resources>
     <style name="Theme.Dhaal" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF0F1115</item>
+        <item name="android:windowBackground">#FF0B0D12</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Selection AI: a sheet over the app you came from. -->
+    <style name="Theme.Dhaal.Translucent" parent="Theme.Dhaal">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>
