@@ -213,32 +213,3 @@ private fun Shortcut(host: String, modifier: Modifier, onLongClick: () -> Unit, 
         Text(siteName(host).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-
-/**
- * "Use as app" mode: the only browser control left on screen. Starts as a labelled pill, then
- * shrinks to a faint icon in the corner after a few seconds so it doesn't cover the site.
- */
-@Composable
-fun androidx.compose.foundation.layout.BoxScope.AppModeExit(onExit: () -> Unit) {
-    var expanded by remember { mutableStateOf(true) }
-    androidx.compose.runtime.LaunchedEffect(expanded) { if (expanded) { kotlinx.coroutines.delay(3500); expanded = false } }
-    val alpha by animateFloatAsState(if (expanded) 0.95f else 0.45f, label = "exitAlpha")
-    Row(
-        Modifier.align(Alignment.TopEnd)
-            .padding(top = 14.dp, end = 12.dp)
-            .graphicsLayer { this.alpha = alpha }
-            .clip(RoundedCornerShape(50))
-            .background(Color(0xE6101319))
-            .border(1.dp, Nova.Accent.copy(alpha = 0.5f), RoundedCornerShape(50))
-            .clickable { if (expanded) onExit() else expanded = true }
-            .padding(horizontal = if (expanded) 14.dp else 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.CloseFullscreen, "Exit app mode", tint = Color.White, modifier = Modifier.size(18.dp))
-        if (expanded) {
-            Spacer(Modifier.width(8.dp))
-            Text("Exit app mode", style = MaterialTheme.typography.labelLarge, color = Color.White)
-        }
-    }
-}
-

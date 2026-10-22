@@ -76,6 +76,8 @@ fun BrowserScreen(
     val bookmarked by vm.bookmarkedUrls.collectAsState()
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val appChromeDensity = LocalDensity.current.density
+    val appChrome = remember { AppModeChrome(appChromeDensity) }
 
     if (!prefs.onboarded) {
         Onboarding(vm) { vm.prefs.update { it.copy(onboarded = true) } }
@@ -99,8 +101,13 @@ fun BrowserScreen(
     BackHandler {
         when {
             tab.fullscreen -> tab.session.exitFullScreen()
-            // In app mode Back goes back in the site; at the start it leaves app mode, not Dhaal.
-            tab.appMode && !tab.canGoBack -> tab.appMode = false
+            // App mode: Back goes back in the site and brings up the controls; at the start of
+            // the site's history it only shows them, and a second Back leaves app mode.
+            tab.appMode -> when {
+                tab.canGoBack -> { tab.session.goBack(); appChrome.reveal() }
+                !appChrome.visible -> appChrome.reveal()
+                else -> { appChrome.dismiss(); tab.appMode = false }
+            }
             vm.findQuery != null -> vm.find(null)
             vm.zoomBar -> vm.zoomBar = false
             overlay != Overlay.None -> overlay = Overlay.None
@@ -154,7 +161,15 @@ fun BrowserScreen(
             ).clipToBounds(),
         ) {
             AndroidView(
-                factory = { ctx -> DhaalGeckoView(ctx).also { geckoView = it; it.onAnyTouch = bar::onTouch } },
+                factory = { ctx ->
+                    DhaalGeckoView(ctx).also { v ->
+                        geckoView = v
+                        v.onAnyTouch = { ev ->
+                            bar.onTouch(ev)
+                            if (vm.selected?.appMode == true) appChrome.onTouch(ev, v.height)
+                        }
+                    }
+                },
                 update = { view ->
                     if (view.session != tab.session) {
                         view.releaseSession()
@@ -181,7 +196,12 @@ fun BrowserScreen(
                 }
             }
             // Dhaal's gesture controls over a fullscreen video (not in the small PiP window).
-            if (tab.appMode && !tab.fullscreen && !inPip) AppModeExit { tab.appMode = false }
+            if (tab.appMode && !tab.fullscreen && !inPip) AppModePill(
+                appChrome, tab.canGoBack,
+                onBack = { tab.session.goBack() },
+                onExit = { appChrome.dismiss(); tab.appMode = false },
+                onMenu = { menu = true },
+            )
             if (tab.fullscreen && tab.media != null && !inPip) {
                 VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })
             }
@@ -249,7 +269,7 @@ fun BrowserScreen(
             MenuAction.Desktop -> vm.toggleDesktop()
             MenuAction.Bookmark -> vm.toggleBookmark()
             MenuAction.Share -> onShare(tab.url)
-            MenuAction.UseAsApp -> tab.appMode = true
+            MenuAction.UseAsApp -> { tab.appMode = true; appChrome.reveal(withHint = true) }
             MenuAction.Settings -> overlay = Overlay.Settings
         }
     }
