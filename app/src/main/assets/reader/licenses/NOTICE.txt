@@ -1,0 +1,42 @@
+Dhaal reader - third-party software
+====================================
+
+Dhaal is licensed under the GNU GPL v3. The reader bundles the following
+libraries, all under GPLv3-compatible licences. Each licence text is in this
+folder. Nothing in them sends data off the phone.
+
+foliate-js (ebook rendering: EPUB, MOBI/KF8 (AZW3), FB2, CBZ, PDF adapter,
+paginator, search, text-to-speech marks, CFI)
+  Source:  https://github.com/johnfactotum/foliate-js
+  Version: commit 78914aef4466eb960965702401634c2cb348e9b1 (2026-05-01)
+  Licence: MIT - foliate-js-LICENSE
+  Files:   lib/foliate/*.js (unmodified)
+
+pdf.js (PDF rendering, as vendored by foliate-js)
+  Source:  https://www.npmjs.com/package/pdfjs-dist
+  Version: 5.5.207
+  Licence: Apache-2.0 - pdf.js-LICENSE
+  Files:   lib/foliate/vendor/pdfjs/ (the two "sourceMappingURL" comment lines
+           were removed because the .map files are not shipped; the cmaps and
+           standard_fonts folders keep their own LICENSE files)
+
+zip.js (reading EPUB and CBZ archives, as vendored by foliate-js)
+  Source:  https://www.npmjs.com/package/@zip.js/zip.js
+  Version: 2.8.22 (bundled by foliate-js's rollup build)
+  Licence: BSD-3-Clause - zip.js-LICENSE
+  Files:   lib/foliate/vendor/zip.js
+
+fflate (decompressing MOBI/KF8, as vendored by foliate-js)
+  Source:  https://www.npmjs.com/package/fflate
+  Version: 0.8.2 (bundled by foliate-js's rollup build)
+  Licence: MIT - fflate-LICENSE
+  Files:   lib/foliate/vendor/fflate.js
+
+Readability (Reader view for web articles)
+  Source:  https://www.npmjs.com/package/@mozilla/readability
+  Version: 0.6.0 (sha512-juG5VWh4qAivzTAeMzvY9xs9HY5rAcr2E4I7tiSSCokRFi7XIZCAu92ZkSTsIj1OPceCifL3cpfteP3pDT9/QQ==)
+  Licence: Apache-2.0 - readability-LICENSE.md
+  Files:   lib/readability/ (unmodified)
+
+Icons in reader.js are Material Symbols shapes (Google, Apache-2.0), the same
+set the app already uses through Compose's material-icons-extended.
