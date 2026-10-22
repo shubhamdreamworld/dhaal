@@ -1,0 +1,38 @@
+package app.dhaal
+
+import android.app.Application
+import app.dhaal.browser.PrivacyLockdown
+import app.dhaal.data.Prefs
+import org.mozilla.geckoview.ContentBlocking
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+
+/** Owns the single GeckoRuntime (the Firefox engine); every tab is a GeckoSession on it. */
+class DhaalApp : Application() {
+
+    val prefs by lazy { Prefs.get(this) }
+
+    val runtime: GeckoRuntime by lazy {
+        val p = prefs.value
+        // Dhaal's own profile, with the "nothing leaves the phone" prefs in user.js.
+        PrivacyLockdown.write(this, safeBrowsing = p.safeBrowsing, doh = p.doh)
+        val settings = GeckoRuntimeSettings.Builder()
+            .arguments(arrayOf("-profile", PrivacyLockdown.profileDir(this).absolutePath))
+            // Strict tracking protection: trackers, fingerprinters, cryptominers, social trackers.
+            .contentBlocking(
+                ContentBlocking.Settings.Builder()
+                    .antiTracking(ContentBlocking.AntiTracking.STRICT)
+                    .safeBrowsing(if (p.safeBrowsing) ContentBlocking.SafeBrowsing.DEFAULT else ContentBlocking.SafeBrowsing.NONE)
+                    .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+                    .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
+                    .build(),
+            )
+            .allowInsecureConnections(if (p.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
+            .globalPrivacyControlEnabled(true)
+            .aboutConfigEnabled(BuildConfig.DEBUG)
+            .consoleOutput(BuildConfig.DEBUG)
+            .remoteDebuggingEnabled(false)
+            .build()
+        GeckoRuntime.create(this, settings)
+    }
+}

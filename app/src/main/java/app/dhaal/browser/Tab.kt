@@ -1,0 +1,58 @@
+package app.dhaal.browser
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.mozilla.geckoview.GeckoSession
+
+/** Address shown for a fresh tab; Dhaal draws its own new-tab page instead of loading a URL. */
+const val NEW_TAB = "about:newtab"
+
+data class SecurityState(
+    val secure: Boolean = false,
+    val host: String = "",
+    val issuer: String? = null,
+    val validUntil: Long? = null,
+    val mixedContent: Boolean = false,
+)
+
+/**
+ * One browser tab. Compose reads these fields directly (they are snapshot state), and the
+ * Gecko delegates in [TabManager] write them.
+ */
+class Tab(
+    val id: Long,
+    val session: GeckoSession,
+    val private: Boolean,
+    initialUrl: String,
+    initialTitle: String = "",
+    /** Tab that opened this one (link with target=_blank); Back closes back to it. */
+    val parentId: Long? = null,
+) {
+    var url by mutableStateOf(initialUrl)
+    var title by mutableStateOf(initialTitle)
+    var progress by mutableFloatStateOf(1f)
+    var loading by mutableStateOf(false)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var security by mutableStateOf(SecurityState())
+    var thumbnail by mutableStateOf<Bitmap?>(null)
+    var desktopMode by mutableStateOf(false)
+    var fullscreen by mutableStateOf(false)
+    /** Ads, trackers and other requests uBlock Origin blocked on the current page. */
+    var blocked by mutableStateOf(0)
+    /** Tracking protection on for this site (Shields up). */
+    var shieldsOn by mutableStateOf(true)
+    /** Gecko's tracking-protection permission for the current site (an exception = Shields down). */
+    var trackingPermission: org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission? = null
+    /** uBlock Origin's toolbar action for this tab (opens its panel). */
+    var uboAction: org.mozilla.geckoview.WebExtension.Action? = null
+    /** The page hasn't been loaded into the engine yet (restored tabs load when first shown). */
+    var lazyLoad = false
+
+    val isNewTab: Boolean get() = url == NEW_TAB
+    val displayHost: String
+        get() = runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty().ifEmpty { url }
+}
