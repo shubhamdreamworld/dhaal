@@ -137,6 +137,8 @@ fun AiSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val scheme = MaterialTheme.colorScheme
     var answer by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
@@ -172,6 +174,7 @@ fun AiSheet(
         }
     }
     fun ask() {
+        keyboard?.hide(); focusManager.clearFocus()
         val q = question.trim()
         if (q.isEmpty()) return
         question = ""
@@ -179,6 +182,8 @@ fun AiSheet(
     }
     fun close() { job?.cancel(); onDismiss() }
 
+    // Opened with a question or task: put the keyboard away so the answer has room.
+    LaunchedEffect(Unit) { if (startQuestion != null || startTask != null) { keyboard?.hide(); focusManager.clearFocus() } }
     LaunchedEffect(ai.state, startTask, startQuestion) {
         if (ai.state == AiState.Ready && lastTask == null) {
             when {
@@ -342,7 +347,8 @@ fun AiSheet(
                 Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
                     if (question.isEmpty()) Text(if (onPage) "Ask about this page…" else "Ask anything…", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     BasicTextField(
-                        question, { question = it },
+                        // Enter sends (a hardware or IME newline never ends up in the question).
+                        question, { v -> if (v.endsWith('\n')) { question = v.trim(); ask() } else question = v },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
                         cursorBrush = SolidColor(Nova.Accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

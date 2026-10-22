@@ -64,6 +64,8 @@ fun BrowserScreen(
     extraToolbarActions: @Composable () -> Unit = {},
     /** More "/" actions for the command bar (a hook for other features, e.g. the reader). */
     extraCommands: List<ExtraCommand> = emptyList(),
+    /** "Continue reading" on the new-tab page (a hook, e.g. for the reader); null = from history. */
+    continueReading: ContinueReading? = null,
 ) {
     val prefs by vm.prefs.state.collectAsState()
     val tab = vm.selected
@@ -79,6 +81,7 @@ fun BrowserScreen(
     var clearAsk by remember { mutableStateOf(false) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     val topSites by vm.topSites.collectAsState()
+    val recentHistory by vm.history.collectAsState()
     val bookmarked by vm.bookmarkedUrls.collectAsState()
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -239,6 +242,11 @@ fun BrowserScreen(
                         blocked = if (prefs.showStats) vm.shields.totalBlocked else 0,
                         vpn = vm.vpn,
                         onVpn = { vpnSheet = true },
+                        onAsk = { q -> openAi(question = q) },
+                        continueReading = if (tab.private) null else continueReading ?: recentHistory.firstOrNull { h ->
+                            // The last page you left without finishing: not open in a tab, not a search.
+                            h.title.isNotBlank() && vm.tabs.none { it.url == h.url } && !h.url.contains("/search?") && !h.url.contains("?q=")
+                        }?.let { ContinueReading(it.title, it.url, "Pick up where you left off · " + hostOf(it.url)) },
                     )
                 }
                 }

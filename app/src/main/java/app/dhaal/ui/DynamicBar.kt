@@ -39,7 +39,7 @@ class DynamicBar(private val scope: CoroutineScope, private val density: Float) 
 
     /** The bar must stay on screen (Find/Zoom open, new-tab page…): scrolling doesn't move it. */
     var pinned = false
-        set(v) { field = v; if (v) show() }
+        set(v) { if (v && !field) show(); field = v }
 
     private var fingerDown = false
     private var lastDir = 0
