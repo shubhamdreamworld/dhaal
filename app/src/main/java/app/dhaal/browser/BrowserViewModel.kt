@@ -242,6 +242,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteBookmark(url: String) = viewModelScope.launch(Dispatchers.IO) { dao.deleteBookmark(url) }
     fun deleteHistory(id: Long) = viewModelScope.launch(Dispatchers.IO) { dao.deleteHistory(id) }
     fun clearHistory(since: Long = 0) = viewModelScope.launch(Dispatchers.IO) { dao.clearHistorySince(since) }
+    /** Forget one site: it disappears from Warp Points, history and suggestions. */
+    fun deleteSite(host: String) = viewModelScope.launch(Dispatchers.IO) { dao.deleteSite(host) }
 
     /** Address-bar suggestions: your own history and bookmarks; the engine's only if enabled. */
     suspend fun suggestions(q: String): List<Suggestion> = withContext(Dispatchers.IO) {

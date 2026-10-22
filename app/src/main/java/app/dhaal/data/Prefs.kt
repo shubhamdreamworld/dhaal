@@ -38,6 +38,8 @@ data class PrefsState(
     val doh: Boolean = false,
     val clearOnExit: Boolean = false,
     val showStats: Boolean = true,
+    /** Warp Points (most visited sites) on the new-tab page. */
+    val showTopSites: Boolean = true,
 ) {
     val engine: SearchEngine get() = SearchEngines.firstOrNull { it.id == engineId } ?: SearchEngines[0]
 }
@@ -62,6 +64,7 @@ class Prefs private constructor(private val sp: SharedPreferences) {
             putBoolean("doh", n.doh)
             putBoolean("clearOnExit", n.clearOnExit)
             putBoolean("showStats", n.showStats)
+            putBoolean("showTopSites", n.showTopSites)
         }
     }
 
@@ -78,6 +81,7 @@ class Prefs private constructor(private val sp: SharedPreferences) {
             doh = sp.getBoolean("doh", d.doh),
             clearOnExit = sp.getBoolean("clearOnExit", d.clearOnExit),
             showStats = sp.getBoolean("showStats", d.showStats),
+            showTopSites = sp.getBoolean("showTopSites", d.showTopSites),
         )
     }
 

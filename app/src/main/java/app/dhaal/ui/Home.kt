@@ -43,6 +43,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,16 +77,20 @@ fun NewTabPage(
     topSites: List<HistoryEntity>,
     onSearch: () -> Unit,
     onOpen: (String) -> Unit,
+    onRemoveSite: (String) -> Unit = {},
+    onClearSites: () -> Unit = {},
     blocked: Long = 0,
     vpn: Vpn? = null,
     onVpn: () -> Unit = {},
     statsCard: @Composable () -> Unit = {},
 ) {
     if (LocalFuture.current) {
-        FutureHome(topSites, onSearch, onOpen, blocked, vpn, onVpn)
+        FutureHome(topSites, onSearch, onOpen, blocked, vpn, onVpn, onRemoveSite, onClearSites)
         return
     }
     val scheme = MaterialTheme.colorScheme
+    var removeAsk by remember { mutableStateOf<String?>(null) }
+    RemoveSiteDialog(removeAsk, onDismiss = { removeAsk = null }) { onRemoveSite(it); removeAsk = null }
     Box(Modifier.fillMaxSize().background(scheme.surface)) {
         Aurora(if (private) listOf(Color(0xFF7C4DFF), Color(0xFFB388FF), Color(0xFF311B92)) else listOf(scheme.primary, scheme.tertiary, scheme.secondary))
         Column(
@@ -133,12 +142,12 @@ fun NewTabPage(
 
             if (!private && topSites.isNotEmpty()) {
                 Spacer(Modifier.height(24.dp))
-                Text("Your sites", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                SitesHeader("Your sites", onClearSites) { Text(it, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface) }
                 Spacer(Modifier.height(10.dp))
-                val sites = topSites.distinctBy { hostOf(it.url) }.take(8)
+                val sites = topSites.distinctBy { baseDomain(hostOf(it.url)) }.take(8)
                 sites.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        row.forEachIndexed { i, s -> SiteTile(hostOf(s.url), shapeFor(hostOf(s.url)), Modifier.weight(1f)) { onOpen(s.url) } }
+                        row.forEachIndexed { i, s -> SiteTile(hostOf(s.url), shapeFor(hostOf(s.url)), Modifier.weight(1f), onLongClick = { removeAsk = baseDomain(hostOf(s.url)) }) { onOpen(s.url) } }
                         repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
@@ -204,12 +213,13 @@ private fun StatusTile(
 }
 
 @Composable
-private fun SiteTile(host: String, shape: Shape, modifier: Modifier, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun SiteTile(host: String, shape: Shape, modifier: Modifier, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val (a, b) = tileColors(host)
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "tile")
-    Column(modifier.clickable(interactionSource = press, indication = null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.combinedClickable(interactionSource = press, indication = null, onLongClick = onLongClick, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.scale(scale).size(60.dp).clip(shape).background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
             Text(siteName(host).firstOrNull()?.uppercase() ?: "?", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
         }
@@ -234,4 +244,34 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
     in 12..16 -> "Good afternoon"
     in 17..21 -> "Good evening"
     else -> "Hello, night owl"
+}
+
+/** Section title with a "Clear" action that asks before wiping the recent sites. */
+@Composable
+fun SitesHeader(title: String, onClear: () -> Unit, titleContent: @Composable (String) -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { titleContent(title) }
+        TextButton(onClick = { asking = true }) { Text("Clear") }
+    }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Clear recent sites?") },
+        text = { Text("Deletes your browsing history in Dhaal, so these sites disappear from here and from address-bar suggestions. Bookmarks stay.") },
+        confirmButton = { TextButton(onClick = { asking = false; onClear() }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+    )
+}
+
+/** Long-press on a recent site: forget it. */
+@Composable
+fun RemoveSiteDialog(host: String?, onDismiss: () -> Unit, onRemove: (String) -> Unit) {
+    host ?: return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove ${siteName(host).replaceFirstChar { it.uppercase() }}?") },
+        text = { Text("Deletes every visit to $host from your history in Dhaal.") },
+        confirmButton = { TextButton(onClick = { onRemove(host) }) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

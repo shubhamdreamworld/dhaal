@@ -42,6 +42,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -78,7 +80,11 @@ fun FutureHome(
     blocked: Long,
     vpn: Vpn?,
     onVpn: () -> Unit,
+    onRemoveSite: (String) -> Unit,
+    onClearSites: () -> Unit,
 ) {
+    var removeAsk by remember { mutableStateOf<String?>(null) }
+    RemoveSiteDialog(removeAsk, onDismiss = { removeAsk = null }) { onRemoveSite(it); removeAsk = null }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF140B3D), Neon.Space, Neon.Space)))) {
         Starfield()
         NeonGrid(Modifier.align(Alignment.BottomCenter))
@@ -116,11 +122,11 @@ fun FutureHome(
             }
             if (topSites.isNotEmpty()) {
                 Spacer(Modifier.height(26.dp))
-                Text("WARP POINTS", style = MaterialTheme.typography.labelMedium, color = Neon.Violet)
+                SitesHeader("WARP POINTS", onClearSites) { Text(it, style = MaterialTheme.typography.labelMedium, color = Neon.Violet) }
                 Spacer(Modifier.height(12.dp))
-                topSites.distinctBy { hostOf(it.url) }.take(8).chunked(4).forEach { row ->
+                topSites.distinctBy { baseDomain(hostOf(it.url)) }.take(8).chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                        row.forEach { s -> HexTile(hostOf(s.url), Modifier.weight(1f)) { onOpen(s.url) } }
+                        row.forEach { s -> HexTile(hostOf(s.url), Modifier.weight(1f), onLongClick = { removeAsk = baseDomain(hostOf(s.url)) }) { onOpen(s.url) } }
                         repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
@@ -251,12 +257,13 @@ private val Hexagon: Shape = GenericShape { size, _ ->
 }
 
 @Composable
-private fun HexTile(host: String, modifier: Modifier, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun HexTile(host: String, modifier: Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
     val (a, b) = tileColors(host)
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "hex")
-    Column(modifier.clickable(interactionSource = press, indication = null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.combinedClickable(interactionSource = press, indication = null, onLongClick = onLongClick, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.scale(scale).size(62.dp).clip(Hexagon)
                 .background(Brush.linearGradient(listOf(a.copy(alpha = 0.85f), Neon.Violet.copy(alpha = 0.6f))))

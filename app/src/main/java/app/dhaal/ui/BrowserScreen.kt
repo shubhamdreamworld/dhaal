@@ -132,7 +132,9 @@ fun BrowserScreen(
                 if (tab.isNewTab) {
                     NewTabPage(
                         private = tab.private,
-                        topSites = topSites,
+                        topSites = if (prefs.showTopSites) topSites else emptyList(),
+                        onRemoveSite = { host -> vm.deleteSite(host) },
+                        onClearSites = { vm.clearHistory() },
                         onSearch = { overlay = Overlay.Search },
                         onOpen = { vm.load(it) },
                         blocked = if (prefs.showStats) vm.shields.totalBlocked else 0,

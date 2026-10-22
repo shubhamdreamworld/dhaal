@@ -160,3 +160,12 @@ fun siteName(host: String): String {
     val sld = setOf("co", "com", "org", "net", "gov", "ac", "edu")
     return if (parts.size >= 3 && parts[parts.size - 2] in sld) parts[parts.size - 3] else parts[parts.size - 2]
 }
+
+/** "en.m.wikipedia.org" → "wikipedia.org", "news.bbc.co.uk" → "bbc.co.uk". */
+fun baseDomain(host: String): String {
+    val parts = host.split('.').filter { it.isNotEmpty() }
+    if (parts.size < 3) return host
+    val sld = setOf("co", "com", "org", "net", "gov", "ac", "edu")
+    val n = if (parts[parts.size - 2] in sld) 3 else 2
+    return parts.takeLast(n).joinToString(".")
+}

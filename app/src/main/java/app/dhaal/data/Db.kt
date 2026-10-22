@@ -66,6 +66,10 @@ interface BrowserDao {
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteHistory(id: Long)
 
+    /** Every visit to one site (with or without www, and its subdomains). */
+    @Query("DELETE FROM history WHERE url LIKE '%://' || :host || '/%' OR url LIKE '%://' || :host OR url LIKE '%.' || :host || '/%' OR url LIKE '%.' || :host")
+    suspend fun deleteSite(host: String)
+
     @Query("DELETE FROM history WHERE visitedAt >= :since")
     suspend fun clearHistorySince(since: Long)
 
