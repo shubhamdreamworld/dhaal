@@ -59,24 +59,38 @@ object PrivacyLockdown {
             add("privacy.globalprivacycontrol.enabled" to true)
             add("privacy.donottrackheader.enabled" to true)
             add("media.peerconnection.ice.default_address_only" to true) // WebRTC: don't expose local IPs
-            // Smoother video: bigger media cache and read-ahead, so short network dips don't stall
-            // playback, and videos you rewatch or seek in come from the phone instead of the network.
-            add("media.cache_size" to 1048576)                        // 1 GB on-disk media cache (KB)
-            add("media.memory_cache_max_size" to 131072)              // 128 MB per video in RAM (KB)
-            add("media.memory_caches_combined_limit_kb" to 524288)
-            add("media.cache_readahead_limit" to 600)                 // buffer up to 10 min ahead (s)
-            add("media.cache_resume_threshold" to 300)
-            // Sites that stream with Media Source (YouTube, Netflix-style players) may keep more buffered.
-            add("media.mediasource.eviction_threshold.video" to 209715200) // 200 MB
-            add("media.mediasource.eviction_threshold.audio" to 31457280)  // 30 MB
+            // Media caches sized for a phone (owner, 23 Oct 2026: "optimise so it doesn't take too
+            // much CPU, RAM, ROM"). They were desktop-sized: 1 GB on disk, 128 MB of RAM per video,
+            // 512 MB combined, 10 min read-ahead and 200 MB of buffered Media Source video. Now
+            // 256 MB on disk, 32 MB of RAM per stream and 128 MB in all; Media Source players
+            // (YouTube) keep up to 80 MB of video and 15 MB of audio, still minutes of HD, so short
+            // network dips don't stall playback.
+            add("media.cache_size" to 262144)                         // 256 MB on-disk media cache (KB)
+            add("media.memory_cache_max_size" to 32768)               // 32 MB per stream in RAM (KB)
+            add("media.memory_caches_combined_limit_kb" to 131072)    // 128 MB for all streams
+            add("media.cache_readahead_limit" to 180)                 // buffer up to 3 min ahead (s)
+            add("media.cache_resume_threshold" to 90)
+            add("media.mediasource.eviction_threshold.video" to 83886080) // 80 MB
+            add("media.mediasource.eviction_threshold.audio" to 15728640) // 15 MB
             add("media.hardware-video-decoding.enabled" to true)
             // Background play (owner, 23 Oct 2026): a player resumed while Dhaal is in the background
             // or the screen is off must be allowed to start (Android's default blocks it).
             add("media.block-autoplay-until-in-foreground" to false)
-            // Bigger page cache and more parallel connections per site.
+            // Page caches: 256 MB on disk (was 512 MB), 16 MB in RAM (was 64 MB).
             add("browser.cache.disk.smart_size.enabled" to false)
-            add("browser.cache.disk.capacity" to 524288)              // 512 MB (KB)
-            add("browser.cache.memory.capacity" to 65536)             // 64 MB (KB)
+            add("browser.cache.disk.capacity" to 262144)              // 256 MB (KB)
+            add("browser.cache.memory.capacity" to 16384)             // 16 MB (KB)
+            // RAM: fewer web content processes. Site isolation gave every site its own process
+            // (5 tabs = 7 content processes of 60-250 MB each on the OPPO test phone); now only
+            // "high value" sites (ones you log in to, or that ask for it) get their own process
+            // and the rest share GeckoView's 2 web processes. Also no spare process started in
+            // advance, no frozen copies of pages you left (bfcache: Back reloads them from the
+            // disk cache instead), and a smaller decoded-image cache per process.
+            val ramGb = totalRamGb(context)
+            add("fission.webContentIsolationStrategy" to 2) // 0 nothing, 1 everything, 2 high-value sites
+            add("dom.ipc.processPrelaunch.enabled" to false)
+            add("browser.sessionhistory.max_total_viewers" to 0)
+            add("image.mem.surfacecache.max_size_kb" to if (ramGb <= 4.5) 65536 else 131072) // 64 / 128 MB
             add("network.http.max-persistent-connections-per-server" to 10)
             add("network.http.http3.enable" to true)
             // Opt-in features (Settings → Privacy).
@@ -92,5 +106,11 @@ object PrivacyLockdown {
             prefs.forEach { (k, v) -> append("user_pref(\"").append(k).append("\", ").append(v.toString()).append(");\n") }
         }
         File(profileDir(context), "user.js").writeText(text)
+    }
+
+    private fun totalRamGb(context: Context): Double {
+        val mi = android.app.ActivityManager.MemoryInfo()
+        context.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(mi)
+        return mi.totalMem / 1_073_741_824.0
     }
 }
