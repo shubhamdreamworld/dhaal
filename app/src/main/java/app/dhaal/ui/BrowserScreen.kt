@@ -185,6 +185,9 @@ fun BrowserScreen(
             MenuAction.Share -> onShare(tab.url)
             MenuAction.UseAsApp -> tab.appMode = true
             MenuAction.Settings -> overlay = Overlay.Settings
+            // Reader (app.dhaal.reader)
+            MenuAction.ReaderView -> app.dhaal.reader.ReaderEntry.readerView(context, scope, tab.url, tab.title, tab.private)
+            MenuAction.Library -> app.dhaal.reader.ReaderEntry.openLibrary(context)
         }
     }
     if (siteInfo) SiteInfoSheet(vm, tab) { siteInfo = false }

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "Dhaal reader",
+  "version": "1.0",
+  "description": "Dhaal's ebook reader and Reader view. Books, positions and notes stay on the phone.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "reader@dhaal.app"
+    }
+  },
+  "permissions": [
+    "<all_urls>",
+    "tabs",
+    "nativeMessaging",
+    "geckoViewAddons"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  }
+}

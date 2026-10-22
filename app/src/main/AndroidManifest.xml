@@ -61,6 +61,46 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- ==== Reader (package app.dhaal.reader): ebook reader, library and Reader view ==== -->
+        <activity
+            android:name=".reader.ReaderActivity"
+            android:exported="true"
+            android:label="Dhaal reader"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <!-- "Open with Dhaal" for books from file managers, mail and other apps. -->
+            <intent-filter android:label="Read in Dhaal">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fictionbook" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="Read in Dhaal">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".reader.LibraryActivity"
+            android:exported="false"
+            android:label="Library"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density" />
+        <!-- ==== end Reader ==== -->
         <!-- Tor runs in its own process so Dhaal can restart it cleanly (tor starts once per process). -->
         <service
             android:name="org.torproject.jni.TorService"
