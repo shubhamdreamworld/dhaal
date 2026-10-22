@@ -77,9 +77,14 @@ JAVA_HOME=/d/tools/jdk17 ./gradlew :app:assembleRelease   # one APK per ABI, sig
    - Verified: the engine is detected (emulator: no Gemini Nano, so it falls back to the Dhaal model), the model download completes (~4 min), and the AI sheet with its chips shows.
 4. Extension `core` is at version 1.1 and adds `page.js`, which extracts the page's main text on request.
 
-## KNOWN BUG — fix first
+## FIXED 2026-10-23 (commit 6a4999c): AI page tasks and video speed
 
-**AI page tasks say "Couldn't read this page yet".**
+Page reads and speed changes now go app → background port `"dhaal"` (`browser/CoreLink.kt`) →
+`browser.tabs.sendMessage` to the tab showing the app's URL → answer back on the port. Core
+extension 1.2. Summarize verified on the emulator and on the OPPO phone (answer in under a
+minute there). Video speed still to be tried on a real video. The original notes follow.
+
+**Was: AI page tasks say "Couldn't read this page yet".**
 - Cause: `page.js` calls `browser.runtime.connectNative("dhaal-page")` from a content script, and GeckoView logs *"Native manifests are not supported on android"*. The content-script native port never reaches `PageReader`. `media.js` (video speed) uses the same pattern, so it is probably broken too and is untested.
 - Fix:
   - Don't use native messaging from content scripts.
