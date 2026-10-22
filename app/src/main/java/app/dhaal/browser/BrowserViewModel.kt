@@ -89,11 +89,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         Zoom.init(app)
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { dao.savedTabs() }
-            if (tabs.isEmpty()) {
-                saved.forEach { t -> addTab(t.url, private = false, select = t.selected, title = t.title, lazy = true) }
-                if (tabs.isEmpty()) newTab()
-                if (selected == null) select(tabs.last().id)
-            }
+            // A link from another app can open a tab before the saved ones are read. That used to
+            // skip restoring and then save over them: every open tab was lost. Now the saved tabs
+            // come first, and the new tab stays selected at the end.
+            val opened = tabs.toList()
+            saved.forEach { t -> addTab(t.url, private = false, select = t.selected && opened.isEmpty(), title = t.title, lazy = true) }
+            if (opened.isNotEmpty()) { tabs.removeAll(opened); tabs.addAll(opened) }
+            restored = true
+            if (tabs.isEmpty()) newTab()
+            if (selected == null) select(tabs.last().id)
+            scheduleSave()
         }
     }
 
@@ -253,7 +258,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         same.getOrNull(i + delta)?.let { select(it.id) }
     }
 
+    /** The saved tabs have been read; until then nothing is saved over them. */
+    private var restored = false
+
     private fun scheduleSave() {
+        if (!restored) return
         saveJob?.cancel()
         saveJob = viewModelScope.launch(Dispatchers.IO) {
             delay(500)
