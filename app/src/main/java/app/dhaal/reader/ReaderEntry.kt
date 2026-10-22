@@ -18,6 +18,16 @@ object ReaderEntry {
         context.startActivity(Intent(context, LibraryActivity::class.java))
     }
 
+    /** The "Continue reading" card's address for a library book (see [openBookUrl]). */
+    const val BOOK_SCHEME = "dhaal-book:"
+
+    /** Opens a library book where you left it, for an address made with [BOOK_SCHEME]. */
+    fun openBookUrl(context: Context, url: String): Boolean {
+        val id = url.removePrefix(BOOK_SCHEME).toLongOrNull() ?: return false
+        context.startActivity(Intent(context, ReaderActivity::class.java).putExtra(ReaderActivity.EXTRA_BOOK_ID, id))
+        return true
+    }
+
     /** Opens a downloaded or picked file in the reader (it is copied into the library). */
     fun openFile(context: Context, uri: android.net.Uri) {
         context.startActivity(Intent(context, ReaderActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
