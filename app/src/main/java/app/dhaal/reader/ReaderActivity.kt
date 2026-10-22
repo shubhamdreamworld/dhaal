@@ -81,7 +81,7 @@ class ReaderActivity : ComponentActivity() {
             this,
             onMark = { gen, mark -> toPage(JSONObject().put("type", "tts.mark").put("gen", gen).put("mark", mark)) },
             onDone = { gen -> toPage(JSONObject().put("type", "tts.done").put("gen", gen)) },
-            onStopped = { why -> ttsOn = false; toPage(JSONObject().put("type", "tts.stopped").put("why", why)) },
+            onStopped = { why -> ttsEnded(); toPage(JSONObject().put("type", "tts.stopped").put("why", why)) },
         )
 
         session = GeckoSession(
@@ -214,7 +214,7 @@ class ReaderActivity : ComponentActivity() {
                 val items = List(arr.length()) { i -> arr.getJSONObject(i).let { it.optString("mark") to it.optString("text") } }
                 tts.speak(m.optInt("gen"), m.optString("lang"), items, m.optDouble("rate", 1.0).toFloat(), m.optDouble("pitch", 1.0).toFloat())
             }
-            "tts.stop" -> { tts.stop() }
+            "tts.stop" -> { tts.stop(); ttsEnded() }
             "tts.sleep" -> tts.sleep(m.optInt("minutes"))
             "ai" -> runAi(m)
             "ai.cancel" -> { aiJob?.cancel(); aiJob = null }
@@ -370,6 +370,17 @@ class ReaderActivity : ComponentActivity() {
         // Keep running while reading aloud (the next paragraph comes from the page).
         if (!ttsOn) session.setActive(false)
         super.onPause()
+    }
+
+    /**
+     * Reading aloud stopped (by the reader, the sleep timer or an error). It used to leave ttsOn
+     * set when you pressed Stop, so a reader left in the background kept its page active (and
+     * the screen on) with nothing to read.
+     */
+    private fun ttsEnded() {
+        ttsOn = false
+        setKeepOn(keepOn)
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) session.setActive(false)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
