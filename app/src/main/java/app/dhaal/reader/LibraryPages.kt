@@ -117,6 +117,7 @@ internal fun CatalogsPage(onBack: () -> Unit) {
     BackHandler { if (stack.size > 1) stack.removeAt(stack.lastIndex) else catalog = null }
     val url = stack.lastOrNull() ?: c.start
     var query by remember(c) { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val feed by produceState<Result<OpdsFeed>?>(null, url) { value = null; value = runCatching { Opds.feed(runtime, url) } }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
@@ -134,7 +135,7 @@ internal fun CatalogsPage(onBack: () -> Unit) {
             query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
             placeholder = { Text("Search ${c.name}") }, shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) Opds.searchUrl(c, query)?.let { stack += it } }),
+            keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) { focus.clearFocus(); Opds.searchUrl(c, query)?.let { stack += it } } }),
         )
         when (val f = feed) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

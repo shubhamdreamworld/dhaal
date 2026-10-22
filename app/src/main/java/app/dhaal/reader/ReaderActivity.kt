@@ -109,12 +109,16 @@ class ReaderActivity : ComponentActivity() {
         session.open(dhaal.runtime)
         val view = GeckoView(this)
         view.setSession(session)
-        setContentView(view)
+        // Edge to edge means Android no longer resizes the window for the keyboard: the frame
+        // around the page leaves room for it (search box, notes).
+        val frame = android.widget.FrameLayout(this).apply { addView(view) }
+        setContentView(frame)
         // Pages go edge to edge (no black band at a notch); the reader keeps its bars clear of the cutout.
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
+            frame.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            cutoutTop = c.top / resources.displayMetrics.density
-            toPage(JSONObject().put("type", "insets").put("top", cutoutTop))
+            val top = c.top / resources.displayMetrics.density
+            if (top != cutoutTop) { cutoutTop = top; toPage(JSONObject().put("type", "insets").put("top", top)) }
             insets
         }
 

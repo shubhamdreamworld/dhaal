@@ -47,7 +47,16 @@ const finish = (book, sections, toc, urls) => {
     return book
 }
 
-const CHAPTER = /^\s{0,8}((chapter|book|part|section|act|letter|canto|stave)\s+([0-9]+|[ivxlcdm]+|[a-z-]+)\b.*|(chapitre|kapitel|capítulo|capitolo|अध्याय|ਅਧਿਆਇ)\s*.*|[IVXLC]{1,7}\.?\s*)$/i
+/** Lines wrapped at ~70 letters (as in Project Gutenberg files) flow again; short lines (verse, lists) keep their breaks. */
+const paragraph = p => {
+    const lines = p.split("\n")
+    const long = lines.filter(l => l.trim().length > 45).length
+    return lines.length > 1 && long >= lines.length / 2
+        ? esc(lines.map(l => l.trim()).join(" "))
+        : esc(p).replace(/\n/g, "<br>")
+}
+
+const CHAPTER =/^\s{0,8}((chapter|book|part|section|act|letter|canto|stave)\s+([0-9]+|[ivxlcdm]+|[a-z-]+)\b.*|(chapitre|kapitel|capítulo|capitolo|अध्याय|ਅਧਿਆਇ)\s*.*|[IVXLC]{1,7}\.?\s*)$/i
 
 /** A .txt file: chapters by their headings (or every ~40 000 letters), paragraphs by blank lines. */
 export const makeTextBook = (bytes, name) => {
@@ -76,11 +85,17 @@ export const makeTextBook = (bytes, name) => {
         const body = lines.join("\n")
         const paras = (blankParas ? body.split(/\n\s*\n/) : body.split("\n"))
             .map(p => p.trim()).filter(Boolean)
-            .map(p => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("\n")
+            .map(p => `<p>${paragraph(p)}</p>`).join("\n")
         return { html: page(title, (heading ? `<h2>${esc(title)}</h2>` : "") + paras) }
     })
     const urls = []
-    const book = { metadata: { title: name.replace(/\.txt$/i, "").replace(/[_-]+/g, " ") }, dir: "ltr" }
+    // Project Gutenberg files name the book and author near the top.
+    const head = lines.slice(0, 80)
+    const field = k => head.find(l => l.startsWith(`${k}:`))?.slice(k.length + 1).trim()
+    const book = {
+        metadata: { title: field("Title") || name.replace(/\.txt$/i, "").replace(/[_-]+/g, " "), author: field("Author") || "" },
+        dir: "ltr",
+    }
     const toc = chunks.map(({ title }, i) => ({ label: title, href: `${i}` }))
     return finish(book, makeSections(parts, urls), toc, urls)
 }

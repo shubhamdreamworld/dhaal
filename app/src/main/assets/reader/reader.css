@@ -50,7 +50,8 @@ body:not(.ui) #bottom { transform: translateY(110%); opacity: 0; pointer-events:
 #slider { flex: 1; accent-color: var(--accent); height: 32px; }
 
 #mini { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; justify-content: space-between; gap: 12px; padding: 0 16px calc(var(--safe-bottom) + 6px); font-size: 11px; color: var(--muted); pointer-events: none; }
-#mini span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mini span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#m-info { flex: none; }
 body.ui #mini { opacity: 0; }
 
 /* selection toolbar */
