@@ -105,7 +105,12 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Share, Icons.Rounded.Share, "Share"),
             Triple(MenuAction.UseAsApp, Icons.Rounded.InstallMobile, "Use as app"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
-        ).filter { (a, _, _) -> !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp) || a == MenuAction.Forward && !tab.canGoForward) }
+        ).filter { (a, _, _) ->
+            !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp) ||
+                a == MenuAction.Forward && !tab.canGoForward ||
+                // Already in app mode (the menu opened from the app-mode pill): nothing to switch to.
+                a == MenuAction.UseAsApp && tab.appMode)
+        }
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             items(items, key = { it.first }) { (action, icon, label) ->
                 Column(

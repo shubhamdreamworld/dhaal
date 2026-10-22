@@ -80,6 +80,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -208,6 +209,20 @@ fun AiSheet(
         LaunchedEffect(Unit) { y.animateTo(yOf(if (busy) SheetStop.Half else SheetStop.Peek), sheetSpring) }
         // An answer needs room: grow from peek to half as soon as one starts.
         LaunchedEffect(working) { if (working && y.targetValue > halfY + 1f) snap(SheetStop.Half) }
+        // A long answer used to be cut off at half height until you dragged the sheet up. Now
+        // the sheet grows to full height as soon as the answer no longer fits, and the text
+        // follows the newest words (unless you scrolled up to read).
+        val bodyScroll = rememberScrollState()
+        LaunchedEffect(bodyScroll) {
+            var lastMax = 0
+            snapshotFlow { bodyScroll.maxValue }.collect { max ->
+                val following = bodyScroll.value >= lastMax - 24
+                lastMax = max
+                if (!working || max <= 0) return@collect
+                if (y.targetValue > fullY + 1f && !y.isRunning) snap(SheetStop.Full)
+                if (following) bodyScroll.scrollTo(max)
+            }
+        }
 
         // ---- the page behind: blurred snapshot (12+) or a plain dim ----
         val shown = ((h - y.value) / (h - peekY).coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -305,7 +320,7 @@ fun AiSheet(
 
             // Body: setup, or the answer.
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(bodyScroll).padding(horizontal = 16.dp),
             ) {
                 if (ai.state != AiState.Ready) {
                     Spacer(Modifier.height(4.dp))
@@ -372,13 +387,14 @@ fun AiSheet(
 @Composable
 private fun AiMark(working: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val t = rememberInfiniteTransition(label = "mark")
-    val angle by t.animateFloat(0f, 360f, infiniteRepeatable(tween(2400)), label = "angle")
+    // Turns only while thinking (an idle infinite animation redrew every frame for nothing),
+    // and the angle is read in the draw phase, so nothing recomposes per frame.
+    val angle = if (working) rememberInfiniteTransition(label = "mark").animateFloat(0f, 360f, infiniteRepeatable(tween(2400)), label = "angle") else null
     Box(
-        Modifier.size(40.dp).graphicsLayer { rotationZ = if (working) angle else 0f }.clip(CircleShape)
+        Modifier.size(40.dp).graphicsLayer { rotationZ = angle?.value ?: 0f }.clip(CircleShape)
             .background(Brush.sweepGradient(listOf(scheme.primary, scheme.tertiary, Nova.AccentSoft, scheme.primary))),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = if (working) -angle else 0f }) }
+    ) { Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = -(angle?.value ?: 0f) }) }
 }
 
 @Composable
@@ -456,11 +472,15 @@ private fun AnswerCard(answer: String, working: Boolean, task: AiTask?, onCopy: 
     }
 }
 
-/** Plain model text → paragraphs and bullet rows; **bold** kept; a blinking caret while streaming. */
+/**
+ * Plain model text → paragraphs and bullet rows; **bold** kept; a caret while streaming.
+ * The caret no longer blinks: blinking re-laid-out the whole answer every frame, even long
+ * after it had finished.
+ */
 @Composable
 private fun FormattedAnswer(text: String, streaming: Boolean, accent: Color) {
     val scheme = MaterialTheme.colorScheme
-    val caretAlpha by rememberInfiniteTransition(label = "caret").animateFloat(1f, 0f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "c")
+    val caretAlpha = 0.85f
     val lines = text.trim().lines().filter { it.isNotBlank() }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         lines.forEachIndexed { i, raw ->

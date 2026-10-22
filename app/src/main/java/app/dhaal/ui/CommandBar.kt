@@ -150,7 +150,7 @@ fun CommandBar(
 
     // Commands that make sense here, filtered by what follows the "/".
     val needle = q.removePrefix("/").lowercase()
-    val builtIn = Command.entries.filter { !it.needsPage || !current.isNewTab }
+    val builtIn = Command.entries.filter { (!it.needsPage || !current.isNewTab) && !(it == Command.UseAsApp && current.appMode) }
         .filter { needle.isEmpty() || it.slash.startsWith(needle) || it.label.lowercase().contains(needle) }
     val extras = extraCommands.filter { needle.isEmpty() || it.slash.startsWith(needle) || it.label.lowercase().contains(needle) }
     // Open tabs whose title or address matches what you typed.
