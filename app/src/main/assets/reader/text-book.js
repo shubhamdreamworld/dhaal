@@ -71,7 +71,22 @@ export const makeTextBook = (bytes, name) => {
     let chunks = []
     if (starts.length >= 2) {
         if (starts[0] > 0) chunks.push({ title: "Start", lines: lines.slice(0, starts[0]) })
-        starts.forEach((s, k) => chunks.push({ title: lines[s].trim(), lines: lines.slice(s + 1, starts[k + 1] ?? lines.length), heading: true }))
+        starts.forEach((s, k) => {
+            const body = lines.slice(s + 1, starts[k + 1] ?? lines.length)
+            // A "chapter" with almost no text is a table of contents line: it stays in the part before.
+            const prev = chunks[chunks.length - 1]
+            if (prev && k < starts.length - 1 && body.join("").replace(/\s+/g, "").length < 500) prev.lines.push(lines[s], ...body)
+            else {
+                // "CHAPTER I." followed by its name on the next line: one title.
+                let title = lines[s].trim()
+                const i = body.findIndex(l => l.trim())
+                if (title.length < 16 && i >= 0 && i < 3 && body[i].trim().length < 60 && !/[.,;:]$/.test(body[i].trim()) && !body[i + 1]?.trim()) {
+                    title = `${title} ${body[i].trim()}`
+                    body.splice(0, i + 1)
+                }
+                chunks.push({ title, lines: body, heading: true })
+            }
+        })
     } else {
         let cur = [], size = 0, n = 1
         for (const l of lines) {

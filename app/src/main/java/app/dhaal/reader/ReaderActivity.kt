@@ -91,9 +91,7 @@ class ReaderActivity : ComponentActivity() {
             // The reader page stays; a web link in a book opens in the browser.
             override fun onLoadRequest(s: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 // The book's pages are blob: documents in frames; only web addresses leave for the browser.
-                android.util.Log.d("Reader", "load request ${request.uri.take(60)} target=${request.target}")
                 if (!request.uri.startsWith("http")) return null
-                android.util.Log.d("Reader", "load request ${request.uri.take(60)} target=${request.target}")
                 if (request.uri.startsWith("http")) openInBrowser(request.uri)
                 return GeckoResult.fromValue(AllowOrDeny.DENY)
             }

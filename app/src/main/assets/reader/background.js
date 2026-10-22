@@ -22,7 +22,6 @@ browser.runtime.onConnect.addListener(port => {
   const rid = String(port.name || "").replace(/^reader:/, "");
   if (!rid) return;
   pages.set(rid, port);
-  console.log("reader bg: page connected " + rid + " app=" + !!app);
   port.onMessage.addListener(m => { m.rid = rid; toApp(m); });
   port.onDisconnect.addListener(() => {
     if (pages.get(rid) === port) pages.delete(rid);
@@ -82,7 +81,6 @@ function connect() {
   let port;
   try { port = browser.runtime.connectNative("dhaal_reader"); } catch (e) { console.log("reader bg: connectNative failed " + e); setTimeout(connect, 1000); return; }
   app = port;
-  console.log("reader bg: native port open");
   port.onMessage.addListener(m => {
     if (!m) return;
     if (m.type === "extract") {

@@ -74,7 +74,7 @@ object ReaderLink {
     }
 
     private fun onMessage(message: Any?) {
-        if (app.dhaal.BuildConfig.DEBUG) Log.d("Reader", "from page: ${message.toString().take(160)}")
+        if (app.dhaal.BuildConfig.DEBUG) Log.d("Reader", "from page: ${(message as? JSONObject)?.optString("type")}")
         val m = message as? JSONObject ?: return
         if (m.has("id") && m.optString("type") == "article") {
             pending.remove(m.optInt("id"))?.complete(m)

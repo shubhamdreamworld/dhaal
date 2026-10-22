@@ -174,7 +174,7 @@ async function openBook() {
     isFixed = view.isFixedLayout
 
     view.addEventListener('relocate', e => onRelocate(e.detail))
-    view.addEventListener('load', e => { console.log('reader: section loaded', e.detail.index); onDocLoad(e.detail) })
+    view.addEventListener('load', e => onDocLoad(e.detail))
     view.addEventListener('create-overlay', e => {
         const { index } = e.detail
         for (const h of marks) if (h.kind === 'highlight')
@@ -201,7 +201,6 @@ async function openBook() {
 
     const last = init.last
     const lastLocation = last?.cfi || (last?.fraction > 0 ? { fraction: last.fraction } : null)
-    console.log("reader: init at", JSON.stringify(lastLocation), "fixed", isFixed)
     setTimeout(() => { $("#loading").hidden = true }, 8000)
     try { await view.init({ lastLocation, showTextStart: !lastLocation }) }
     catch (e) { console.warn(e); await view.init({ showTextStart: true }) }
