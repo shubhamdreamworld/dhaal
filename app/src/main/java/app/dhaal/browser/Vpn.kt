@@ -112,8 +112,15 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
                 ext.setMessageDelegate(object : WebExtension.MessageDelegate {
                     override fun onConnect(p: WebExtension.Port) {
                         port = p
+                        CoreLink.connected(p)
                         p.setDelegate(object : WebExtension.PortDelegate {
-                            override fun onDisconnect(p2: WebExtension.Port) { if (port === p2) port = null }
+                            // Answers to page reads and speed changes (CoreLink).
+                            override fun onPortMessage(message: Any, p2: WebExtension.Port) { CoreLink.onMessage(message) }
+
+                            override fun onDisconnect(p2: WebExtension.Port) {
+                                if (port === p2) port = null
+                                CoreLink.disconnected(p2)
+                            }
                         })
                         sendProxy()
                     }

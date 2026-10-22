@@ -26,7 +26,6 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoSession
-import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.MediaSession as GeckoMediaSession
 
 /** What a tab is playing, from Gecko's media session (any <video>/<audio> that makes sound). */
@@ -94,6 +93,8 @@ object WebMedia {
 
             override fun onPlay(session: GeckoSession, mediaSession: GeckoMediaSession) {
                 tab.media?.let { it.setPosition(it.position(), it.durationSec, it.rate); it.playing = true }
+                // A new video (or a new page) starts at 1×: give it the speed chosen in this tab.
+                if (tab.speed != 1.0) sendSpeed(tab)
                 changed(context, tab)
             }
 
@@ -115,26 +116,19 @@ object WebMedia {
         }
     }
 
-    /** Video speed via the core extension's content script (only on pages that played media). */
-    fun attachSpeed(tab: Tab, ext: WebExtension) {
-        tab.session.webExtensionController.setMessageDelegate(ext, object : WebExtension.MessageDelegate {
-            override fun onConnect(port: WebExtension.Port) {
-                tab.mediaPorts += port
-                port.setDelegate(object : WebExtension.PortDelegate {
-                    override fun onDisconnect(port: WebExtension.Port) { tab.mediaPorts -= port }
-                })
-                if (tab.speed != 1.0) runCatching { port.postMessage(JSONObject().put("type", "speed").put("rate", tab.speed)) }
-            }
-        }, "dhaal-media")
-    }
-
-    /** Returns false when the page can't take a speed change. */
+    /**
+     * Video speed via the core extension (media.js sets `playbackRate` in the tab's frames; the
+     * background script passes the request on, [CoreLink]). Returns false when the page has no
+     * media playing or the extension is not connected.
+     */
     fun setSpeed(tab: Tab, rate: Double): Boolean {
         tab.speed = rate
-        val ports = tab.mediaPorts.toList()
-        ports.forEach { runCatching { it.postMessage(JSONObject().put("type", "speed").put("rate", rate)) } }
-        return ports.isNotEmpty()
+        if (tab.media == null) return false
+        return sendSpeed(tab)
     }
+
+    private fun sendSpeed(tab: Tab): Boolean =
+        CoreLink.tell(JSONObject().put("type", "speed").put("url", tab.url).put("rate", tab.speed))
 
     private fun changed(context: Context, tab: Tab) {
         val m = tab.media ?: return

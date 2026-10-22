@@ -54,7 +54,6 @@ class Tab(
     /** What this tab is playing (null = nothing). */
     var media by mutableStateOf<TabMedia?>(null)
     /** Content-script ports of frames that played media (for the speed control). */
-    val mediaPorts = mutableListOf<org.mozilla.geckoview.WebExtension.Port>()
     var speed by mutableStateOf(1.0)
     /** "Use as app": this site full screen with no browser bars, until you leave app mode. */
     var appMode by mutableStateOf(false)

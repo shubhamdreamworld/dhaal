@@ -24,11 +24,63 @@ function webrtc() {
 }
 ready.then(webrtc);
 
+// ---- page reading (Dhaal AI) and video speed ---------------------------------------------
+// The app asks on the one native port that works on Android (this background script's);
+// content scripts cannot open native ports there. We pass the request to the tab with
+// browser.tabs.sendMessage and post the answer back on the same port.
+const strip = u => String(u || "").split("#")[0];
+
+/** Tabs to try, best first: the active tab showing the app's URL, any tab showing it, the active tab. */
+async function candidates(url) {
+  let all = [];
+  try { all = await browser.tabs.query({}); } catch (e) {}
+  const want = strip(url);
+  const match = want ? all.filter(t => strip(t.url) === want) : [];
+  const seen = new Set();
+  const out = [];
+  for (const t of [...match.filter(t => t.active), ...match, ...all.filter(t => t.active)]) {
+    if (!seen.has(t.id)) { seen.add(t.id); out.push(t); }
+  }
+  return out;
+}
+
+async function readPage(m) {
+  const want = strip(m.url);
+  let fallback = null;
+  for (const t of await candidates(m.url)) {
+    let r = null;
+    try { r = await browser.tabs.sendMessage(t.id, { type: "read", max: m.max }, { frameId: 0 }); } catch (e) {}
+    if (!r) continue;
+    if (!want || strip(r.url) === want) return r;
+    if (!fallback && r.visible) fallback = r;
+  }
+  return fallback;
+}
+
+async function setSpeed(m) {
+  for (const t of await candidates(m.url)) {
+    try { await browser.tabs.sendMessage(t.id, { type: "speed", rate: m.rate }); return true; } catch (e) {}
+  }
+  return false;
+}
+
 function connect() {
   let port;
   try { port = browser.runtime.connectNative("dhaal"); } catch (e) { setTimeout(connect, 1000); return; }
   port.onMessage.addListener(m => {
     if (m.type === "proxy") { mode = m.proxy; browser.storage.local.set({ mode }); webrtc(); }
+    if (m.type === "read") {
+      readPage(m).then(r => {
+        const page = r || {};
+        try {
+          port.postMessage({ type: "page", id: m.id, found: !!r, title: page.title || "", url: page.url || "",
+            text: page.text || "", selection: page.selection || "" });
+        } catch (e) {}
+      });
+    }
+    if (m.type === "speed") {
+      setSpeed(m).then(ok => { try { port.postMessage({ type: "speed", id: m.id, ok }); } catch (e) {} });
+    }
   });
   // The app's delegate may not be registered yet at startup: retry.
   port.onDisconnect.addListener(() => setTimeout(connect, 1000));

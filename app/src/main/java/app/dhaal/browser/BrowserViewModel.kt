@@ -107,7 +107,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         attachDelegates(tab)
         shields.attach(tab)
         WebMedia.attach(getApplication(), tab)
-        vpn.withExtension { WebMedia.attachSpeed(tab, it); app.dhaal.ai.PageReader.attach(tab, it) }
         if (!s.isOpen) s.open(runtime)
         tabs.add(if (parentId != null) (tabs.indexOfFirst { it.id == parentId } + 1).coerceIn(0, tabs.size) else tabs.size, tab)
         if (lazy && !select) tab.lazyLoad = true else if (!tab.isNewTab && session == null) s.loadUri(url)
@@ -136,7 +135,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         if (idx < 0) return
         val tab = tabs.removeAt(idx)
         WebMedia.closed(tab)
-        app.dhaal.ai.PageReader.forget(tab)
         tab.session.close()
         if (selectedId == id) {
             val next = tab.parentId?.let { p -> tabs.firstOrNull { it.id == p } }
