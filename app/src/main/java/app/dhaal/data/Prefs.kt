@@ -21,13 +21,14 @@ val SearchEngines = listOf(
 )
 
 enum class BarPosition { Bottom, Top }
-enum class ThemeMode { System, Light, Dark }
+/** Future = the 26th-century neon look (default). */
+enum class ThemeMode(val label: String) { Future("Future"), System("System"), Light("Light"), Dark("Dark") }
 
 data class PrefsState(
     val onboarded: Boolean = false,
     val engineId: String = "ddg",
     val barPosition: BarPosition = BarPosition.Bottom,
-    val theme: ThemeMode = ThemeMode.System,
+    val theme: ThemeMode = ThemeMode.Future,
     val httpsOnly: Boolean = true,
     /** Off by default: suggestions send every keystroke to the search engine. */
     val suggestions: Boolean = false,
@@ -54,7 +55,7 @@ class Prefs private constructor(private val sp: SharedPreferences) {
             putBoolean("onboarded", n.onboarded)
             putString("engine", n.engineId)
             putString("bar", n.barPosition.name)
-            putString("theme", n.theme.name)
+            putString("theme2", n.theme.name)
             putBoolean("httpsOnly", n.httpsOnly)
             putBoolean("suggestions", n.suggestions)
             putBoolean("safeBrowsing", n.safeBrowsing)
@@ -70,7 +71,7 @@ class Prefs private constructor(private val sp: SharedPreferences) {
             onboarded = sp.getBoolean("onboarded", d.onboarded),
             engineId = sp.getString("engine", d.engineId)!!,
             barPosition = runCatching { BarPosition.valueOf(sp.getString("bar", d.barPosition.name)!!) }.getOrDefault(d.barPosition),
-            theme = runCatching { ThemeMode.valueOf(sp.getString("theme", d.theme.name)!!) }.getOrDefault(d.theme),
+            theme = runCatching { ThemeMode.valueOf(sp.getString("theme2", d.theme.name)!!) }.getOrDefault(d.theme),
             httpsOnly = sp.getBoolean("httpsOnly", d.httpsOnly),
             suggestions = sp.getBoolean("suggestions", d.suggestions),
             safeBrowsing = sp.getBoolean("safeBrowsing", d.safeBrowsing),

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -80,7 +81,7 @@ import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
 import java.util.Date
 
-enum class MenuAction { NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Desktop, Bookmark, Share, Settings }
+enum class MenuAction { NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Desktop, Bookmark, Share, UseAsApp, Settings }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,8 +97,9 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Desktop, Icons.Rounded.DesktopWindows, if (tab.desktopMode) "Mobile site" else "Desktop site"),
             Triple(MenuAction.Bookmark, if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (bookmarked) "Bookmarked" else "Bookmark"),
             Triple(MenuAction.Share, Icons.Rounded.Share, "Share"),
+            Triple(MenuAction.UseAsApp, Icons.Rounded.InstallMobile, "Use as app"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
-        ).filter { (a, _, _) -> !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share)) }
+        ).filter { (a, _, _) -> !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp)) }
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             items(items, key = { it.first }) { (action, icon, label) ->
                 Column(

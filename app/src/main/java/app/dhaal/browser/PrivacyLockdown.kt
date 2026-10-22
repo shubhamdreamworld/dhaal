@@ -59,6 +59,23 @@ object PrivacyLockdown {
             add("privacy.globalprivacycontrol.enabled" to true)
             add("privacy.donottrackheader.enabled" to true)
             add("media.peerconnection.ice.default_address_only" to true) // WebRTC: don't expose local IPs
+            // Smoother video: bigger media cache and read-ahead, so short network dips don't stall
+            // playback, and videos you rewatch or seek in come from the phone instead of the network.
+            add("media.cache_size" to 1048576)                        // 1 GB on-disk media cache (KB)
+            add("media.memory_cache_max_size" to 131072)              // 128 MB per video in RAM (KB)
+            add("media.memory_caches_combined_limit_kb" to 524288)
+            add("media.cache_readahead_limit" to 600)                 // buffer up to 10 min ahead (s)
+            add("media.cache_resume_threshold" to 300)
+            // Sites that stream with Media Source (YouTube, Netflix-style players) may keep more buffered.
+            add("media.mediasource.eviction_threshold.video" to 209715200) // 200 MB
+            add("media.mediasource.eviction_threshold.audio" to 31457280)  // 30 MB
+            add("media.hardware-video-decoding.enabled" to true)
+            // Bigger page cache and more parallel connections per site.
+            add("browser.cache.disk.smart_size.enabled" to false)
+            add("browser.cache.disk.capacity" to 524288)              // 512 MB (KB)
+            add("browser.cache.memory.capacity" to 65536)             // 64 MB (KB)
+            add("network.http.max-persistent-connections-per-server" to 10)
+            add("network.http.http3.enable" to true)
             // Opt-in features (Settings → Privacy).
             add("browser.safebrowsing.malware.enabled" to safeBrowsing)
             add("browser.safebrowsing.phishing.enabled" to safeBrowsing)

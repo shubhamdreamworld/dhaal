@@ -144,62 +144,6 @@ private fun SuggestionRow(icon: androidx.compose.ui.graphics.vector.ImageVector,
     }
 }
 
-/** What a fresh tab shows: search, shortcuts, and (phase 2) the Shields stats card. */
-@Composable
-fun NewTabPage(
-    private: Boolean,
-    topSites: List<HistoryEntity>,
-    onSearch: () -> Unit,
-    onOpen: (String) -> Unit,
-    statsCard: @Composable () -> Unit = {},
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxSize().background(scheme.surface).statusBarsPadding().padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(48.dp))
-        Box(Modifier.size(72.dp).clip(CircleShape).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Shield, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(40.dp))
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(if (private) "Private tab" else "Dhaal", style = MaterialTheme.typography.headlineMedium, color = scheme.onSurface)
-        Text(
-            if (private) "Nothing you do here is saved: no history, cookies or form data once you close it."
-            else "Ads and trackers are blocked. Nothing you do is sent anywhere.",
-            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Spacer(Modifier.height(20.dp))
-        Surface(onClick = onSearch, shape = RoundedCornerShape(28.dp), color = scheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Search, null, tint = scheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Text("Search or type address", color = scheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        statsCard()
-        if (!private && topSites.isNotEmpty()) {
-            val sites = topSites.distinctBy { hostOf(it.url) }.take(8)
-            LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(sites, key = { it.url }) { s -> Shortcut(hostOf(s.url), s.title) { onOpen(s.url) } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Shortcut(host: String, title: String, onClick: () -> Unit) {
-    val (a, _) = tileColors(host)
-    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(a), contentAlignment = Alignment.Center) {
-            Text(host.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(host.substringBefore('.').replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
 
 fun hostOf(url: String): String = runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty().ifEmpty { url }
 
@@ -208,3 +152,11 @@ private val tilePairs = listOf(
     Color(0xFF6A1B9A) to Color(0xFFCE93D8), Color(0xFFEF6C00) to Color(0xFFFFCC80), Color(0xFF00838F) to Color(0xFF80DEEA),
 )
 fun tileColors(seed: String) = tilePairs[(seed.hashCode() and 0x7fffffff) % tilePairs.size]
+
+/** "en.m.wikipedia.org" → "wikipedia", "news.bbc.co.uk" → "bbc". */
+fun siteName(host: String): String {
+    val parts = host.split('.').filter { it.isNotEmpty() }
+    if (parts.size < 2) return host
+    val sld = setOf("co", "com", "org", "net", "gov", "ac", "edu")
+    return if (parts.size >= 3 && parts[parts.size - 2] in sld) parts[parts.size - 3] else parts[parts.size - 2]
+}

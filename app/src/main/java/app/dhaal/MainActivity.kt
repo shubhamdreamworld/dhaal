@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -30,6 +31,9 @@ import org.mozilla.geckoview.StorageController
 
 class MainActivity : FragmentActivity() {
     private val vm: BrowserViewModel by viewModels()
+    private var inPip by androidx.compose.runtime.mutableStateOf(false)
+    /** A link that wants another app: asked first, never opened silently. */
+    private var askExternal by androidx.compose.runtime.mutableStateOf<Intent?>(null)
 
     private var pendingFiles: PendingPrompt.File? = null
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -50,15 +54,12 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             vm.events.collect { e ->
                 when (e) {
-                    is BrowserEvent.OpenExternal -> runCatching { startActivity(e.intent) }.onFailure {
-                        Toast.makeText(this@MainActivity, "No app can open this link", Toast.LENGTH_SHORT).show()
-                    }
+                    is BrowserEvent.OpenExternal -> askExternal = e.intent
                     is BrowserEvent.Message -> Toast.makeText(this@MainActivity, e.text, Toast.LENGTH_SHORT).show()
                     is BrowserEvent.AndroidPermissions -> { pendingPermission = e.onResult; askPermissions.launch(e.permissions) }
                 }
             }
         }
-
         setContent {
             val prefs by vm.prefs.state.collectAsState()
             val private = vm.selected?.private == true
@@ -67,6 +68,11 @@ class MainActivity : FragmentActivity() {
             val locked = vm.lock.locked
             LaunchedEffect(private, locked) {
                 if (private || locked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            // Leaving the app during a fullscreen video shrinks it into a picture-in-picture window.
+            val playingVideo = fullscreen && vm.selected?.media?.playing == true
+            LaunchedEffect(playingVideo) {
+                if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams().setAutoEnterEnabled(playingVideo).build()) }
             }
             LaunchedEffect(fullscreen) {
                 val c = WindowCompat.getInsetsController(window, window.decorView)
@@ -78,6 +84,21 @@ class MainActivity : FragmentActivity() {
                 }
             }
             DhaalTheme(prefs.theme, private) {
+                askExternal?.let { target ->
+                    val app = runCatching { packageManager.resolveActivity(target, 0)?.loadLabel(packageManager)?.toString() }.getOrNull()
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { askExternal = null },
+                        title = { androidx.compose.material3.Text(if (app != null) "Open $app?" else "Open another app?") },
+                        text = { androidx.compose.material3.Text("This link wants to leave Dhaal and open ${app ?: "another app"}.") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                askExternal = null
+                                runCatching { startActivity(target) }.onFailure { Toast.makeText(this@MainActivity, "No app can open this link", Toast.LENGTH_SHORT).show() }
+                            }) { androidx.compose.material3.Text("Open") }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askExternal = null }) { androidx.compose.material3.Text("Stay in Dhaal") } },
+                    )
+                }
                 if (locked) {
                     app.dhaal.ui.LockScreen(vm.lock, biometricAvailable(), onBiometric = ::showBiometric)
                     return@DhaalTheme
@@ -91,6 +112,8 @@ class MainActivity : FragmentActivity() {
                     onShare = { url -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null)) },
                     onDownloads = { runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } },
                     onExit = { moveTaskToBack(true) },
+                    onPip = ::enterPip,
+                    inPip = inPip,
                 )
             }
         }
@@ -112,6 +135,30 @@ class MainActivity : FragmentActivity() {
         } ?: return
         val url = Regex("https?://\\S+").find(text)?.value
         if (url != null) vm.newTab(url) else { vm.newTab(); vm.load(text) }
+    }
+
+    /** Shape of the PiP window: the video's own aspect ratio (Android allows 1:2.39 to 2.39:1). */
+    private fun pipParams(): android.app.PictureInPictureParams.Builder {
+        val m = vm.selected?.media
+        val ratio = if (m != null && m.videoWidth > 0 && m.videoHeight > 0) m.videoWidth.toDouble() / m.videoHeight else 16.0 / 9
+        val r = ratio.coerceIn(1 / 2.39 + 0.01, 2.39 - 0.01)
+        return android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational((r * 1000).toInt(), 1000))
+    }
+
+    private fun enterPip() {
+        runCatching { enterPictureInPictureMode(pipParams().build()) }
+    }
+
+    // Android 8–11 have no auto-enter: go to PiP when the user presses Home during a video.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val t = vm.selected
+        if (android.os.Build.VERSION.SDK_INT < 31 && t?.fullscreen == true && t.media?.playing == true) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
     }
 
     override fun onStart() {

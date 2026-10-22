@@ -119,48 +119,43 @@ Shields defaults · Search engine · Address bar position (bottom/top) · Theme 
 
 ---
 
-## 5. Roadmap
+## 5. Objectives and current status
 
-Each phase ends with something you can install and try. Effort is in work sessions like the Tunewell ones.
+Status reviewed against the Kotlin app source and README on 22 Oct 2026. “Implemented” means there is an implementation in the repository; it does not mean the end-to-end acceptance test has passed. No separate Claude handoff or objective checklist was found, so this tracker reconciles the existing roadmap with the current code. Keep this section current as work lands.
 
-### Phase 0 — Setup (1 session)
-- Project `D:\dhaal`, Gradle with the toolchain above, GeckoView renders a page on the emulator and phone.
-- Name/icon/theme; licences file.
-- **Done when**: app opens a website on the emulator.
+### Completed implementation
 
-### Phase 1 — The browser (2–3 sessions)
-- Bottom address bar, search sheet with suggestions, back/forward/reload, pull-to-refresh.
-- Tabs: multiple GeckoSessions, card grid, swipe-to-switch on the bar, private tabs (purple, FLAG_SECURE, no history).
-- New tab page (shortcuts), history, bookmarks, menu sheet, find in page, desktop site, share.
-- Site-info sheet, "Not secure" warning, permission prompts as bottom sheets.
-- Onboarding (search engine, default browser).
-- **Done when**: you can use it as your daily browser for normal sites.
+- [x] **Phase 0 — Setup:** Android/Gradle project, GeckoView browser shell, app identity, theme and licence attribution are present. A debug APK builds with `:app:assembleDebug`.
+- [x] **Phase 1 — Core browser:** tabs and private tabs, address/search sheet and engine selection, history, bookmarks, new-tab shortcuts, tab grid, navigation, find-in-page, desktop mode, sharing, downloads, site information/certificate details, permission prompts, onboarding and default-browser request are implemented.
+- [x] **Phase 2 — Core Shields:** bundled uBlock Origin, per-page and lifetime blocked counts, per-site tracking-protection switch, uBO controls/dashboard, strict tracking protection, HTTPS-only setting, and an optional new-tab stats card are implemented.
+- [x] **Privacy and app lock:** privacy lockdown settings and PIN/biometric app lock are implemented in addition to the original phases.
 
-### Phase 2 — Shields (2 sessions)
-- uBlock Origin built in; Shields badge count; Shields sheet with per-site switch; uBO advanced panel.
-- ETP strict, HTTPS-only, cookie-notice lists, IndianList.
-- New tab stats card.
-- **Done when**: ad test pages show near-zero ads; news sites load clean; per-site off works.
+### Remaining before calling phases 0–2 accepted
 
-### Phase 3 — Video (2 sessions)
-- Fullscreen with orientation, gesture overlay + buttons, speed, ±10 s, lock.
-- PiP on leave; background audio + media notification/lock screen (where sites allow).
-- **Done when**: 1-hour video plays through screen-off on a non-YouTube site; PiP works; gestures work.
+- [ ] **Phase 0 device smoke test:** launch the built APK and load a website on the x86_64 emulator and an arm64 phone. The build is verified; device installation/runtime behavior is not recorded here.
+- [ ] **Phase 1 acceptance/polish:** verify normal and private browsing, restore after process death, default-browser handling, permissions, certificate/site-data UI, and keyboard/TalkBack/dynamic-font behavior. The design-only QR scanner, clipboard suggestion chip, pull-to-refresh gesture, hide-on-scroll bar and long-press link action sheet are not yet represented as app features; implement these only if they remain in scope.
+- [ ] **Phase 2 acceptance:** test d3ward/canyoublockit and representative Indian news sites; verify live count reset/update and that disabling Shields for one site survives reload without affecting other sites. Verify the bundled cookie-notice/Indian filters are current and actually loaded.
+- [ ] **Release packaging:** run a release build and inspect its ABI split APKs and signing. `app/build.gradle.kts` now reads the machine-local release signing properties, but the release build and installation have not been verified. Keep signing secrets out of the repository.
 
-### Phase 3b — VPN (2 sessions)
-- VPN chip + sheet; Tor mode with country picker (browser-only); WireGuard profiles (import .conf / QR), browser-only or whole phone; kill switch.
-- **Done when**: an IP-check site shows the chosen country for both modes.
+### Not implemented — next product phases
 
-### Later (after you've used 0–3)
-Downloads (from Tunewell engine), reader mode, translation, dark pages (Dark Reader), tab groups, PWA install, Safe Browsing (needs your Google API key), sync.
+- [x] **Phase 3 — Video experience:** fullscreen gesture overlay (double-tap ±10 s, brightness/volume swipes, speed via the core extension, lock, PiP button, "use page controls", first-run hint), auto-PiP on leave (Android 12+ auto-enter, onUserLeaveHint below), Media3 notification/lock-screen controls mirroring Gecko's MediaSession, larger media cache and read-ahead. Pages that pause themselves when hidden still do (no circumvention).
+- [x] **Phase 3b — VPN:** one-tap built-in Tor (tor-android in its own `:tor` process) with Smart Connect (direct → obfs4 → Snowflake via IPtProxy, remembers what worked), exit-country picker (bundled GeoIP), new identity, kill switch (core extension blocks until Tor is ready; WebRTC off). Verified with check.torproject.org on the emulator and an OPPO phone on a network that blocks torproject.org. WireGuard/proxy modes were built then removed at the user's request (one-click only).
 
----
+### Later / deferred
 
-## 6. Test plan for phases 0–3
+- [x] Basic downloads are present (Android DownloadManager); the planned resumable WorkManager engine and per-host politeness are still deferred.
+- [ ] Reader mode, translation, Dark Reader, tab groups, PWA installation and sync.
+- [ ] Safe Browsing integration (requires a Google API key and explicit opt-in).
+
+### Acceptance test plan
 
 - Devices: farhop_phone emulator (x86_64, Android 14) + your phone (arm64).
-- Sites: Google, Wikipedia, YouTube, Times of India, NDTV, Hindustan Times, Amazon.in, Flipkart, Instagram web, a cookie-heavy EU site, d3ward ad-block test, canyoublockit.com, whatismyipaddress.com (VPN).
-- Checks: memory after 10 tabs, battery during 30 min video, cold start time, rotation, process death (tabs restore).
+- Browser/Shields sites: Google, Wikipedia, YouTube, Times of India, NDTV, Hindustan Times, Amazon.in, Flipkart, Instagram web, a cookie-heavy EU site, d3ward ad-block test and canyoublockit.com.
+- Video/VPN sites after those phases land: a non-YouTube video for screen-off playback, PiP/gesture checks, and whatismyipaddress.com for VPN exit location.
+- Checks: memory after 10 tabs, battery during 30-minute video, cold start, rotation, process death/tab restoration, private-mode data retention, and Shields per-site isolation.
+
+---
 
 ---
 

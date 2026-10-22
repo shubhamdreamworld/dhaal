@@ -72,6 +72,9 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     /** PIN / fingerprint needed to open Dhaal (Settings → Security). */
     val lock = AppLock(app)
 
+    /** The built-in Tor VPN (the VPN chip). */
+    val vpn get() = dhaal.vpn
+
     private var nextId = System.currentTimeMillis()
     private var saveJob: Job? = null
 
@@ -103,6 +106,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val tab = Tab(nextId++, s, private, url, title, parentId)
         attachDelegates(tab)
         shields.attach(tab)
+        WebMedia.attach(getApplication(), tab)
+        vpn.withExtension { WebMedia.attachSpeed(tab, it) }
         if (!s.isOpen) s.open(runtime)
         tabs.add(if (parentId != null) (tabs.indexOfFirst { it.id == parentId } + 1).coerceIn(0, tabs.size) else tabs.size, tab)
         if (lazy && !select) tab.lazyLoad = true else if (!tab.isNewTab && session == null) s.loadUri(url)
@@ -130,6 +135,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val tab = tabs.removeAt(idx)
+        WebMedia.closed(tab)
         tab.session.close()
         if (selectedId == id) {
             val next = tab.parentId?.let { p -> tabs.firstOrNull { it.id == p } }
@@ -142,7 +148,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeAll(private: Boolean) {
         tabs.filter { it.private == private }.map { it.id }.forEach { id ->
-            tabs.first { it.id == id }.session.close()
+            tabs.first { it.id == id }.let { WebMedia.closed(it); it.session.close() }
             tabs.removeAll { it.id == id }
         }
         if (tabs.none { it.id == selectedId }) {
@@ -265,6 +271,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 tab.loading = true
+                tab.barHidden = false
                 tab.progress = 0.05f
             }
 
@@ -291,6 +298,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null || url == "about:blank" && tab.isNewTab) return
+                if (android.net.Uri.parse(url).host != android.net.Uri.parse(tab.url).host) tab.manifest = null
                 tab.url = url
                 // The tracking-protection exception for this site arrives with the location change.
                 tab.trackingPermission = perms.firstOrNull { it.permission == org.mozilla.geckoview.GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
@@ -301,7 +309,9 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { tab.canGoBack = canGoBack }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { tab.canGoForward = canGoForward }
 
-            // Links to other apps (tel:, mailto:, intent:, market:...) open those apps.
+            // Sites stay in Dhaal. Links meant for other apps (tel:, mailto:, upi:, intent:...) only
+            // open them after asking, and sites that try to push you into their app (YouTube,
+            // Google sign-in, shopping apps) stay on the web version instead.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 val uri = request.uri
                 val scheme = uri.substringBefore(':').lowercase()
@@ -310,6 +320,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                     if (scheme == "intent") Intent.parseUri(uri, Intent.URI_INTENT_SCHEME).apply { addCategory(Intent.CATEGORY_BROWSABLE); component = null; selector = null }
                     else Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addCategory(Intent.CATEGORY_BROWSABLE)
                 }.getOrNull()
+                // A web address hidden in the app link: keep browsing on the web.
+                val web = intent?.getStringExtra("browser_fallback_url")?.takeIf { it.startsWith("http") }
+                    ?: intent?.dataString?.takeIf { it.startsWith("http") }
+                    ?: youtubeWeb(uri)
+                if (web != null) {
+                    session.loadUri(web)
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
                 // Only when the user tapped something; pages can't throw you into other apps.
                 if (intent != null && request.hasUserGesture) events.tryEmit(BrowserEvent.OpenExternal(intent))
                 return GeckoResult.fromValue(AllowOrDeny.DENY)
@@ -333,6 +351,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { tab.fullscreen = fullScreen }
 
+            override fun onWebAppManifest(session: GeckoSession, manifest: org.json.JSONObject) { tab.manifest = manifest }
+
             override fun onCloseRequest(session: GeckoSession) { closeTab(tab.id) }
 
             override fun onCrash(session: GeckoSession) {
@@ -352,6 +372,17 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
                 prompts.add(PendingPrompt.LinkMenu(element.linkUri, element.srcUri, element.title ?: element.altText, element.type))
+            }
+        }
+        s.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                val dy = scrollY - tab.lastScrollY
+                when {
+                    scrollY < 48 -> tab.barHidden = false
+                    dy > 18 -> tab.barHidden = true
+                    dy < -18 -> tab.barHidden = false
+                }
+                if (kotlin.math.abs(dy) > 18 || scrollY < 48) tab.lastScrollY = scrollY
             }
         }
         s.historyDelegate = object : GeckoSession.HistoryDelegate {
@@ -410,3 +441,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
 enum class SuggestionKind { History, Bookmark, Search }
 data class Suggestion(val text: String, val url: String?, val kind: SuggestionKind)
+
+/** YouTube's "open in the app" links (vnd.youtube:ID) → the same video on the web. */
+private fun youtubeWeb(uri: String): String? {
+    if (!uri.startsWith("vnd.youtube:", true)) return null
+    val id = Regex("""(?:vnd\.youtube:(?://)?(?:www\.youtube\.com/watch\?v=)?)([\w-]{6,})""").find(uri)?.groupValues?.get(1) ?: return "https://m.youtube.com/"
+    return "https://m.youtube.com/watch?v=$id"
+}

@@ -201,7 +201,7 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
             item {
                 Choice("Address bar", listOf("Bottom", "Top"), if (p.barPosition == BarPosition.Bottom) 0 else 1) { i -> set { it.copy(barPosition = if (i == 0) BarPosition.Bottom else BarPosition.Top) } }
             }
-            item { Choice("Theme", listOf("System", "Light", "Dark"), p.theme.ordinal) { i -> set { it.copy(theme = ThemeMode.entries[i]) } } }
+            item { Choice("Theme", ThemeMode.entries.map { it.label }, p.theme.ordinal) { i -> set { it.copy(theme = ThemeMode.entries[i]) } } }
             item {
                 SettingRow("Make Dhaal your default browser", "Open links from other apps in Dhaal") {
                     val intent = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_BROWSER)

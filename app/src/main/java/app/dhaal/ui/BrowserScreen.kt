@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import app.dhaal.browser.BrowserViewModel
+import kotlinx.coroutines.launch
 import app.dhaal.browser.PendingPrompt
 import app.dhaal.data.BarPosition
 import org.mozilla.geckoview.GeckoView
@@ -46,6 +47,8 @@ fun BrowserScreen(
     onShare: (String) -> Unit,
     onDownloads: () -> Unit,
     onExit: () -> Unit,
+    onPip: () -> Unit = {},
+    inPip: Boolean = false,
     shields: @Composable (app.dhaal.browser.Tab) -> Unit = {},
     extraToolbarActions: @Composable () -> Unit = {},
 ) {
@@ -55,10 +58,12 @@ fun BrowserScreen(
     var menu by remember { mutableStateOf(false) }
     var siteInfo by remember { mutableStateOf(false) }
     var shieldsSheet by remember { mutableStateOf(false) }
+    var vpnSheet by remember { mutableStateOf(false) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     val topSites by vm.topSites.collectAsState()
     val bookmarked by vm.bookmarkedUrls.collectAsState()
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     if (!prefs.onboarded) {
         Onboarding(vm) { vm.prefs.update { it.copy(onboarded = true) } }
@@ -89,7 +94,7 @@ fun BrowserScreen(
     }
 
     val imeOpen = WindowInsets.isImeVisible
-    val showBar = !tab.fullscreen && !(imeOpen && !tab.isNewTab)
+    val showBar = !tab.fullscreen && !(imeOpen && !tab.isNewTab) && !(tab.barHidden && !tab.isNewTab && vm.findQuery == null)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().then(if (tab.fullscreen) Modifier else Modifier.statusBarsPadding())) {
@@ -107,7 +112,7 @@ fun BrowserScreen(
                         onMenu = { menu = true },
                         onReloadOrStop = { if (tab.loading) vm.stop() else vm.reload() },
                         onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
-                        extraActions = extraToolbarActions,
+                        extraActions = { VpnButton(vm.vpn) { vpnSheet = true }; extraToolbarActions() },
                         shields = { ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
                     )
                 }
@@ -130,8 +135,14 @@ fun BrowserScreen(
                         topSites = topSites,
                         onSearch = { overlay = Overlay.Search },
                         onOpen = { vm.load(it) },
-                        statsCard = { if (prefs.showStats) StatsCard(vm.shields.totalBlocked) },
+                        blocked = if (prefs.showStats) vm.shields.totalBlocked else 0,
+                        vpn = vm.vpn,
+                        onVpn = { vpnSheet = true },
                     )
+                }
+                // Dhaal's gesture controls over a fullscreen video (not in the small PiP window).
+                if (tab.fullscreen && tab.media != null && !inPip) {
+                    VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })
                 }
             }
             FindBar(vm)
@@ -160,6 +171,10 @@ fun BrowserScreen(
             MenuAction.Desktop -> vm.toggleDesktop()
             MenuAction.Bookmark -> vm.toggleBookmark()
             MenuAction.Share -> onShare(tab.url)
+            MenuAction.UseAsApp -> scope.launch {
+                val ok = app.dhaal.browser.WebApps.install(context, vm.runtime, tab)
+                android.widget.Toast.makeText(context, if (ok) "Added to your home screen. Open it like any app." else "Your launcher doesn't allow adding shortcuts", android.widget.Toast.LENGTH_LONG).show()
+            }
             MenuAction.Settings -> overlay = Overlay.Settings
         }
     }
@@ -172,6 +187,12 @@ fun BrowserScreen(
     )
     // Opening uBlock Origin's own panel replaces the Shields sheet.
     androidx.compose.runtime.LaunchedEffect(vm.shields.popup) { if (vm.shields.popup != null) shieldsSheet = false }
+    if (vpnSheet) VpnSheet(
+        vm.vpn,
+        onCheckIp = { url -> vpnSheet = false; vm.newTab(url, private = tab.private) },
+        onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() },
+        onDismiss = { vpnSheet = false },
+    )
     UboPopupSheet(vm.shields)
     PromptHost(vm, onPickFiles)
 }
