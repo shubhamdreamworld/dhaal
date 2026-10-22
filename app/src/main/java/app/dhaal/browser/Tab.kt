@@ -49,8 +49,15 @@ class Tab(
     var trackingPermission: org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission? = null
     /** uBlock Origin's toolbar action for this tab (opens its panel). */
     var uboAction: org.mozilla.geckoview.WebExtension.Action? = null
-    /** The page hasn't been loaded into the engine yet (restored tabs load when first shown). */
+    /**
+     * The page isn't in the engine (a restored tab not shown yet, or one unloaded to free RAM):
+     * it loads when it is next selected, from [sessionState] when there is one.
+     */
     var lazyLoad = false
+    /** The engine's saved history, scroll and form state, so an unloaded tab comes back as it was. */
+    var sessionState: GeckoSession.SessionState? = null
+    /** When this tab was last the selected one (elapsedRealtime), for unloading idle tabs. */
+    var lastActive = android.os.SystemClock.elapsedRealtime()
     /** What this tab is playing (null = nothing). */
     var media by mutableStateOf<TabMedia?>(null)
     /** Playback speed chosen in the video controls (re-sent when the tab starts playing). */

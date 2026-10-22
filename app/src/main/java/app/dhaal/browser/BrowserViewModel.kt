@@ -2,7 +2,10 @@ package app.dhaal.browser
 
 import android.app.Application
 import android.app.DownloadManager
+import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.SystemClock
 import android.net.Uri
 import android.os.Environment
 import android.webkit.URLUtil
@@ -112,26 +115,106 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         attachDelegates(tab)
         shields.attach(tab)
         WebMedia.attach(getApplication(), tab)
-        if (!s.isOpen) s.open(runtime)
+        // A restored tab that isn't shown stays out of the engine (no content process, no RAM)
+        // until it is selected.
+        val deferred = lazy && !select
+        if (!s.isOpen && !deferred) s.open(runtime)
         tabs.add(if (parentId != null) (tabs.indexOfFirst { it.id == parentId } + 1).coerceIn(0, tabs.size) else tabs.size, tab)
-        if (lazy && !select) tab.lazyLoad = true else if (!tab.isNewTab && session == null) s.loadUri(url)
+        if (deferred) tab.lazyLoad = true else if (!tab.isNewTab && session == null) s.loadUri(url)
         if (select) select(tab.id)
         scheduleSave()
+        scheduleUnload()
         return tab
     }
 
     fun select(id: Long) {
         val tab = tabs.firstOrNull { it.id == id } ?: return
+        val now = SystemClock.elapsedRealtime()
+        selected?.lastActive = now
         selectedId = id
-        if (tab.lazyLoad) {
-            tab.lazyLoad = false
-            if (!tab.isNewTab) tab.session.loadUri(tab.url)
-        }
+        tab.lastActive = now
+        if (tab.lazyLoad) wake(tab)
         selectedSession().setActive(true)
-        tabs.filter { it.id != id }.forEach { it.session.setActive(false) }
+        tabs.filter { it.id != id && it.session.isOpen }.forEach { it.session.setActive(false) }
         findQuery = null
         scheduleSave()
+        scheduleUnload()
     }
+
+    // ---- RAM: idle tabs leave the engine ------------------------------------------------
+    // Owner, 23 Oct 2026: "optimise ... so it doesn't take too much CPU, RAM, ROM". A tab you
+    // haven't looked at for [IDLE_UNLOAD_MS], or every tab but the one on screen when Android
+    // says memory is short, gives its GeckoSession back (its content process can then exit).
+    // The Tab stays in the list with its title, thumbnail and saved session state, and comes
+    // back where it was when you select it. Never unloaded: the tab on screen, a tab playing
+    // or holding the media controls (background play), and private tabs (closing their last
+    // session would throw away their private cookies and logins).
+
+    private var unloadJob: Job? = null
+
+    private fun mediaBusy(t: Tab) = t.media?.playing == true || WebMedia.current === t
+
+    private fun unloadable(t: Tab) = t.id != selectedId && !t.lazyLoad && !t.private && t.session.isOpen
+
+    /** Takes a tab out of the engine; it reloads from its saved state when next selected. */
+    private fun unload(t: Tab): Boolean {
+        if (!unloadable(t) || mediaBusy(t)) return false
+        t.session.close()
+        t.lazyLoad = true
+        t.loading = false
+        t.progress = 1f
+        t.media = null
+        return true
+    }
+
+    /** Brings an unloaded or restored tab back into the engine, as it was. */
+    private fun wake(t: Tab) {
+        t.lazyLoad = false
+        val s = t.session
+        if (!s.isOpen) s.open(runtime)
+        val state = t.sessionState
+        when {
+            t.isNewTab -> Unit // Dhaal draws the new-tab page itself
+            state != null -> s.restoreState(state)
+            else -> s.loadUri(t.url)
+        }
+    }
+
+    /** Unloads every tab that may be unloaded (memory pressure). */
+    fun unloadInactiveTabs(): Int = tabs.toList().count { unload(it) }
+
+    /** Wakes up once, when the next idle tab is due; no polling. */
+    private fun scheduleUnload() {
+        unloadJob?.cancel()
+        val now = SystemClock.elapsedRealtime()
+        val due = tabs.filter(::unloadable).minOfOrNull { if (mediaBusy(it)) now + IDLE_UNLOAD_MS else it.lastActive + IDLE_UNLOAD_MS } ?: return
+        unloadJob = viewModelScope.launch {
+            delay((due - now).coerceAtLeast(1_000))
+            val t = SystemClock.elapsedRealtime()
+            tabs.filter { unloadable(it) && t - it.lastActive >= IDLE_UNLOAD_MS }.forEach { unload(it) }
+            scheduleUnload()
+        }
+    }
+
+    private val memoryCallbacks = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            // RUNNING_LOW / RUNNING_CRITICAL while in front, BACKGROUND and worse once Dhaal is
+            // in the list of apps Android may kill. (UI_HIDDEN alone is just "went to the back".)
+            @Suppress("DEPRECATION")
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+            ) {
+                val n = unloadInactiveTabs()
+                android.util.Log.i("Dhaal", "memory trim $level: unloaded $n tabs")
+            }
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) {}
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() { unloadInactiveTabs() }
+    }
+
+    init { app.registerComponentCallbacks(memoryCallbacks) }
 
     private fun selectedSession() = selected!!.session
 
@@ -303,6 +386,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 tab.progress = progress / 100f
             }
 
+            // Kept so the tab can be unloaded and brought back with its history and scroll.
+            override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
+                tab.sessionState = sessionState
+            }
+
             override fun onSecurityChange(session: GeckoSession, info: GeckoSession.ProgressDelegate.SecurityInformation) {
                 tab.security = SecurityState(
                     secure = info.isSecure,
@@ -373,14 +461,18 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             override fun onCloseRequest(session: GeckoSession) { closeTab(tab.id) }
 
             override fun onCrash(session: GeckoSession) {
+                if (tab.id != selectedId) { session.close(); tab.lazyLoad = true; return }
                 events.tryEmit(BrowserEvent.Message("This page crashed. Reloading…"))
                 if (!session.isOpen) session.open(runtime)
                 session.loadUri(tab.url)
             }
 
+            // Android ended the page's process to free memory: the tab on screen comes back now,
+            // the others when they are next selected (reloading them all at once would just use
+            // the memory up again).
             override fun onKill(session: GeckoSession) {
-                if (!session.isOpen) session.open(runtime)
-                session.loadUri(tab.url)
+                if (tab.id != selectedId) { if (session.isOpen) session.close(); tab.lazyLoad = true; return }
+                wake(tab)
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -432,6 +524,28 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    // ---- storage: the engine's cache (Settings → Storage) ----------------------------------
+
+    /** Where Gecko keeps cached pages, images and media: Android's cache folder for the app. */
+    private fun cacheDirs(): List<java.io.File> {
+        val app = getApplication<Application>()
+        return listOf(app.cacheDir, java.io.File(PrivacyLockdown.profileDir(app), "cache2"))
+    }
+
+    /** Size of the engine's cache in MB. */
+    suspend fun cacheSizeMb(): Long = withContext(Dispatchers.IO) {
+        cacheDirs().sumOf { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } } / 1_048_576
+    }
+
+    /** Clears cached pages and images (not cookies, logins, history or site settings). */
+    suspend fun clearCache() {
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        runtime.storageController
+            .clearData(org.mozilla.geckoview.StorageController.ClearFlags.NETWORK_CACHE or org.mozilla.geckoview.StorageController.ClearFlags.IMAGE_CACHE)
+            .accept({ done.complete(Unit) }, { done.complete(Unit) })
+        done.await()
+    }
+
     fun download(url: String, disposition: String?, mime: String?, private: Boolean) {
         val app = getApplication<Application>()
         runCatching {
@@ -447,10 +561,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        getApplication<Application>().unregisterComponentCallbacks(memoryCallbacks)
         tabs.forEach { runCatching { it.session.close() } }
         super.onCleared()
     }
 }
+
+/** A background tab not selected for this long leaves the engine (see [BrowserViewModel.unloadInactiveTabs]). */
+const val IDLE_UNLOAD_MS = 10 * 60_000L
 
 enum class SuggestionKind { History, Bookmark, Search }
 data class Suggestion(val text: String, val url: String?, val kind: SuggestionKind)

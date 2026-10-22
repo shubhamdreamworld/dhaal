@@ -102,7 +102,7 @@ fun BrowserScreen(
         if (tab.isNewTab) return
         runCatching {
             view.capturePixels().accept { bmp ->
-                if (bmp != null) tab.thumbnail = Bitmap.createScaledBitmap(bmp, bmp.width / 3, bmp.height / 3, true)
+                if (bmp != null) { tab.thumbnail = thumbnailOf(bmp); bmp.recycle() }
             }
         }
     }
@@ -118,8 +118,9 @@ fun BrowserScreen(
         runCatching {
             view.capturePixels().accept { bmp ->
                 if (bmp != null) {
-                    tab.thumbnail = Bitmap.createScaledBitmap(bmp, bmp.width / 3, bmp.height / 3, true)
+                    tab.thumbnail = thumbnailOf(bmp)
                     aiBackdrop = Bitmap.createScaledBitmap(bmp, bmp.width / 4, bmp.height / 4, true)
+                    bmp.recycle() // the full-screen capture (~10 MB) isn't kept
                 }
             }
         }
@@ -372,4 +373,15 @@ fun BrowserScreen(
     ) { aiSheet = false; aiBackdrop = null }
     UboPopupSheet(vm.shields)
     PromptHost(vm, onPickFiles)
+}
+
+/**
+ * A tab-grid thumbnail: a quarter of the screen's size in 16-bit colour (~0.3 MB each; it was
+ * ~1 MB at a third of the size in 32-bit colour).
+ */
+private fun thumbnailOf(full: Bitmap): Bitmap {
+    val small = Bitmap.createScaledBitmap(full, (full.width / 4).coerceAtLeast(1), (full.height / 4).coerceAtLeast(1), true)
+    val packed = small.copy(Bitmap.Config.RGB_565, false) ?: return small
+    if (small !== full) small.recycle()
+    return packed
 }
