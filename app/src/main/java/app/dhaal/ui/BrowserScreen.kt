@@ -71,6 +71,9 @@ fun BrowserScreen(
     var shieldsSheet by remember { mutableStateOf(false) }
     var vpnSheet by remember { mutableStateOf(false) }
     var aiSheet by remember { mutableStateOf(false) }
+    var aiTask by remember { mutableStateOf<app.dhaal.ai.AiTask?>(null) }
+    var aiQuestion by remember { mutableStateOf<String?>(null) }
+    var aiBackdrop by remember { mutableStateOf<Bitmap?>(null) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     val topSites by vm.topSites.collectAsState()
     val bookmarked by vm.bookmarkedUrls.collectAsState()
@@ -94,6 +97,24 @@ fun BrowserScreen(
         runCatching {
             view.capturePixels().accept { bmp ->
                 if (bmp != null) tab.thumbnail = Bitmap.createScaledBitmap(bmp, bmp.width / 3, bmp.height / 3, true)
+            }
+        }
+    }
+
+    /** Opens Dhaal AI over the page, with a small snapshot of the page to blur behind it. */
+    fun openAi(task: app.dhaal.ai.AiTask? = null, question: String? = null) {
+        aiTask = task
+        aiQuestion = question
+        aiBackdrop = null
+        aiSheet = true
+        val view = geckoView ?: return
+        if (tab.isNewTab || android.os.Build.VERSION.SDK_INT < 31) return
+        runCatching {
+            view.capturePixels().accept { bmp ->
+                if (bmp != null) {
+                    tab.thumbnail = Bitmap.createScaledBitmap(bmp, bmp.width / 3, bmp.height / 3, true)
+                    aiBackdrop = Bitmap.createScaledBitmap(bmp, bmp.width / 4, bmp.height / 4, true)
+                }
             }
         }
     }
@@ -187,7 +208,7 @@ fun BrowserScreen(
                         topSites = if (prefs.showTopSites) topSites else emptyList(),
                         onRemoveSite = { host -> vm.deleteSite(host) },
                         onClearSites = { vm.clearHistory() },
-                        onAi = { aiSheet = true },
+                        onAi = { openAi() },
                         onSearch = { overlay = Overlay.Search },
                         onOpen = { vm.load(it) },
                         blocked = if (prefs.showStats) vm.shields.totalBlocked else 0,
@@ -223,7 +244,7 @@ fun BrowserScreen(
                             onMenu = { menu = true },
                             onReloadOrStop = { if (tab.loading) vm.stop() else vm.reload() },
                             onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
-                            onAi = { aiSheet = true },
+                            onAi = { openAi() },
                             extraActions = extraToolbarActions,
                             shields = { VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
                             bottom = bottomBar,
@@ -293,7 +314,10 @@ fun BrowserScreen(
         onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() },
         onDismiss = { vpnSheet = false },
     )
-    if (aiSheet) AiSheet((context.applicationContext as app.dhaal.DhaalApp).ai, tab, vm.tabs.filter { !it.private }) { aiSheet = false }
+    if (aiSheet) AiSheet(
+        (context.applicationContext as app.dhaal.DhaalApp).ai, tab, vm.tabs.filter { !it.private },
+        startTask = aiTask, startQuestion = aiQuestion, backdrop = aiBackdrop,
+    ) { aiSheet = false; aiBackdrop = null }
     UboPopupSheet(vm.shields)
     PromptHost(vm, onPickFiles)
 }
