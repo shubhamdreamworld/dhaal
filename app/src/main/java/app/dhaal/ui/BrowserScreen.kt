@@ -304,7 +304,7 @@ fun BrowserScreen(
             onCommand = { c -> runCommand(c) },
             extraCommands = extraCommands,
         ) { overlay = Overlay.None }
-        Overlay.Tabs -> TabsGrid(vm) { overlay = Overlay.None }
+        Overlay.Tabs -> TabsGrid(vm, onTidy = { overlay = Overlay.None; openAi(task = app.dhaal.ai.AiTask.TidyTabs) }) { overlay = Overlay.None }
         Overlay.History -> HistoryPage(vm, onOpen = { vm.load(it); overlay = Overlay.None }) { overlay = Overlay.None }
         Overlay.Bookmarks -> BookmarksPage(vm, onOpen = { vm.load(it); overlay = Overlay.None }) { overlay = Overlay.None }
         Overlay.Settings -> SettingsPage(vm) { overlay = Overlay.None }

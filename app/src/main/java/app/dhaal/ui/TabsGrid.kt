@@ -1,5 +1,9 @@
 package app.dhaal.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,27 +24,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Masks
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,106 +54,192 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dhaal.browser.BrowserViewModel
 import app.dhaal.browser.Tab
 
-/** Card grid of open tabs (cards beat side-swiping in tab-switching studies). */
+/**
+ * Open tabs as a card grid (cards beat side-swiping in tab-switching studies). Swipe a card
+ * sideways to close it; the others glide into place. Private tabs have their own section, and
+ * ✦ Tidy asks the on-device AI to group your tabs.
+ */
 @Composable
-fun TabsGrid(vm: BrowserViewModel, onDismiss: () -> Unit) {
+fun TabsGrid(vm: BrowserViewModel, onTidy: () -> Unit = {}, onDismiss: () -> Unit) {
     var privateMode by remember { mutableStateOf(vm.selected?.private == true) }
     val list = vm.tabs.filter { it.private == privateMode }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                        SegmentedButton(!privateMode, { privateMode = false }, SegmentedButtonDefaults.itemShape(0, 2), label = { Text("Tabs (${vm.tabs.count { !it.private }})") })
-                        SegmentedButton(privateMode, { privateMode = true }, SegmentedButtonDefaults.itemShape(1, 2), label = { Text("Private (${vm.tabs.count { it.private }})") }, icon = { Icon(Icons.Rounded.Masks, null, Modifier.size(18.dp)) })
+    val normalCount = vm.tabs.count { !it.private }
+    val privateCount = vm.tabs.count { it.private }
+    val scheme = MaterialTheme.colorScheme
+    BackHandler { onDismiss() }
+    Surface(Modifier.fillMaxSize(), color = scheme.background) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                    // Header: title, Tidy (AI), Done.
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (privateMode) "Private" else "Tabs", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                        if (!privateMode && list.count { !it.isNewTab } >= 3) Row(
+                            Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Nova.Accent.copy(alpha = 0.22f))
+                                .clickable(onClick = onTidy).padding(horizontal = 14.dp)
+                                .semantics { contentDescription = "Tidy tabs with Dhaal AI" },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = Nova.AccentSoft, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tidy", style = MaterialTheme.typography.labelLarge)
+                        }
+                        TextButton(onClick = onDismiss) { Text("Done") }
                     }
-                    TextButton(onClick = onDismiss) { Text("Done") }
-                }
-                if (list.isEmpty()) {
-                    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(if (privateMode) Icons.Rounded.Masks else Icons.Rounded.Language, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text(if (privateMode) "No private tabs" else "No tabs", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            if (privateMode) "Private tabs keep no history, cookies or form data after you close them." else "Tap + to open a tab.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                        )
+                    // Normal | Private.
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().height(48.dp)
+                            .clip(RoundedCornerShape(24.dp)).background(scheme.surfaceContainerHigh).padding(4.dp),
+                    ) {
+                        SegmentPill("Tabs · $normalCount", null, !privateMode, Nova.Accent, Modifier.weight(1f)) { privateMode = false }
+                        SegmentPill("Private · $privateCount", Icons.Rounded.Masks, privateMode, Color(0xFF9B6BFF), Modifier.weight(1f)) { privateMode = true }
                     }
-                } else {
                     LazyVerticalGrid(
                         GridCells.Fixed(2),
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 120.dp),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        if (privateMode) item(span = { GridItemSpan(2) }, key = "private-note") {
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF9B6BFF).copy(alpha = 0.14f)).padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Masks, null, tint = Color(0xFFC6B0FF))
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    "Private tabs keep no history, cookies or form data after you close them, and block screenshots.",
+                                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (list.isEmpty()) item(span = { GridItemSpan(2) }, key = "empty") {
+                            Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(if (privateMode) Icons.Rounded.Masks else Icons.Rounded.Language, null, Modifier.size(56.dp), tint = scheme.primary)
+                                Spacer(Modifier.height(12.dp))
+                                Text(if (privateMode) "No private tabs" else "No tabs", style = MaterialTheme.typography.titleMedium)
+                                Text("Tap + to open one.", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                         items(list, key = { it.id }) { tab ->
-                            TabCard(tab, selected = tab.id == vm.selectedId, onOpen = { vm.select(tab.id); onDismiss() }, onClose = { vm.closeTab(tab.id) })
+                            TabCard(
+                                tab, selected = tab.id == vm.selectedId,
+                                onOpen = { vm.select(tab.id); onDismiss() },
+                                onClose = { vm.closeTab(tab.id) },
+                                modifier = Modifier.animateItem(fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow), placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow), fadeOutSpec = spring(stiffness = Spring.StiffnessMedium)),
+                            )
                         }
                     }
                 }
-            }
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (list.isNotEmpty()) TextButton(onClick = { vm.closeAll(privateMode) }) { Text("Close all") }
-                Spacer(Modifier.weight(1f))
-                ExtendedFloatingActionButton(
-                    onClick = { vm.newTab(private = privateMode); onDismiss() },
-                    icon = { Icon(Icons.Rounded.Add, null) },
-                    text = { Text(if (privateMode) "Private tab" else "New tab") },
-                )
+                // Bottom actions in thumb reach.
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (list.isNotEmpty()) TextButton(onClick = { vm.closeAll(privateMode) }) { Text("Close all") }
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        Modifier.height(56.dp).clip(RoundedCornerShape(28.dp))
+                            .background(Brush.linearGradient(listOf(scheme.primary, scheme.tertiary)))
+                            .clickable { vm.newTab(private = privateMode); onDismiss() }
+                            .padding(horizontal = 22.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Add, null, tint = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (privateMode) "Private tab" else "New tab", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TabCard(tab: Tab, selected: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
+private fun SegmentPill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, selected: Boolean, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) accent.copy(alpha = 0.32f) else Color.Transparent, label = "seg")
+    Row(
+        modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(bg).clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun TabCard(tab: Tab, selected: Boolean, onOpen: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val dismiss = rememberSwipeToDismissBoxState()
+    val haptic = LocalHapticFeedback.current
     LaunchedEffect(dismiss.currentValue) {
-        if (dismiss.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) onClose()
+        if (dismiss.currentValue != SwipeToDismissBoxValue.Settled) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClose() }
     }
     val scheme = MaterialTheme.colorScheme
-    SwipeToDismissBox(dismiss, backgroundContent = {}) {
-        Column(
-            Modifier
-                .clip(RoundedCornerShape(18.dp))
-                .border(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else scheme.outlineVariant, RoundedCornerShape(18.dp))
+    val shape = RoundedCornerShape(22.dp)
+    SwipeToDismissBox(dismiss, backgroundContent = {}, modifier = modifier) {
+        // Fades as you swipe it away.
+        val gone = runCatching { kotlin.math.abs(dismiss.requireOffset()) }.getOrDefault(0f)
+        Box(
+            Modifier.graphicsLayer { alpha = (1f - gone / 700f).coerceIn(0.2f, 1f) }
+                .clip(shape)
                 .background(scheme.surfaceContainer)
-                .clickable(onClick = onOpen),
+                .border(if (selected) 2.dp else 1.dp, if (selected) Nova.Accent else scheme.outlineVariant, shape)
+                .clickable(onClick = onOpen)
+                .semantics { contentDescription = tab.title.ifBlank { tab.displayHost } + if (selected) ", current tab" else "" },
         ) {
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    tab.title.ifBlank { if (tab.isNewTab) "New tab" else tab.displayHost },
-                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Close tab", Modifier.size(18.dp)) }
-            }
-            Box(Modifier.fillMaxWidth().aspectRatio(0.78f).background(scheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(0.72f).background(scheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
                 val thumb = tab.thumbnail
                 if (thumb != null) Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
                 else {
-                    val (a, _) = tileColors(tab.displayHost)
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(a), contentAlignment = Alignment.Center) {
-                        Text(tab.displayHost.firstOrNull()?.uppercase() ?: "+", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleLarge)
+                    val (a, b) = tileColors(tab.displayHost)
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
+                        Text(if (tab.isNewTab) "+" else siteName(tab.displayHost).firstOrNull()?.uppercase() ?: "?", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                     }
                 }
             }
-            Text(
-                if (tab.isNewTab) "New tab" else tab.displayHost, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp).width(200.dp),
-            )
+            // Title over a dark fade at the bottom of the card.
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF00B0D12))))
+                    .padding(start = 10.dp, end = 10.dp, top = 26.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val (a, _) = tileColors(tab.displayHost)
+                Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(a), contentAlignment = Alignment.Center) {
+                    Text(siteName(tab.displayHost).firstOrNull()?.uppercase() ?: "+", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    tab.title.ifBlank { if (tab.isNewTab) "New tab" else tab.displayHost },
+                    style = MaterialTheme.typography.labelLarge, color = Color.White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+            }
+            // Close: a 48 dp target around a small round button.
+            Box(
+                Modifier.align(Alignment.TopEnd).size(48.dp).clickable(onClick = onClose).semantics { contentDescription = "Close tab" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xE60B0D12)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+            }
         }
     }
 }
