@@ -97,7 +97,13 @@ import kotlinx.coroutines.withContext
 /** Menu → Library: your books on the phone, free catalogs, and reading stats. */
 class LibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // Light status-bar icons on the dark themes (Nova and Dark), dark ones on Light.
+        val theme = (application as DhaalApp).prefs.value.theme
+        val dark = theme == app.dhaal.data.ThemeMode.Future || theme == app.dhaal.data.ThemeMode.Dark ||
+            theme == app.dhaal.data.ThemeMode.System && (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val bars = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
         val prefs = (application as DhaalApp).prefs
         setContent {

@@ -274,16 +274,19 @@ class ReaderActivity : ComponentActivity() {
         val req = m.optInt("req")
         val ai = dhaal.ai
         fun answer(text: String, done: Boolean) = toPage(JSONObject().put("type", "aiText").put("req", req).put("text", text).put("done", done))
-        when (ai.state) {
-            AiState.Ready -> Unit
-            AiState.Off -> { answer("Dhaal AI is turned off. You can turn it on in Settings → AI.", true); return }
-            AiState.Downloading -> { answer("Dhaal AI is still downloading its model (${(ai.downloadProgress * 100).toInt()}%). Try again when it's done.", true); return }
-            AiState.NeedsDownload -> { answer("Dhaal AI needs its model first. Open ✦ in the browser to download it once; after that it works offline.", true); return }
-            AiState.Checking -> { answer("Dhaal AI is getting ready. Try again in a moment.", true); return }
-            AiState.Unavailable -> { answer("Dhaal AI isn't available on this phone.", true); return }
-        }
         aiJob?.cancel()
         aiJob = lifecycleScope.launch {
+            // The AI looks for its engine when first used: give it a few seconds.
+            var waited = 0
+            while (ai.state == AiState.Checking && waited < 15_000) { delay(200); waited += 200 }
+            when (ai.state) {
+                AiState.Ready -> Unit
+                AiState.Off -> { answer("Dhaal AI is turned off. You can turn it on in Settings → AI.", true); return@launch }
+                AiState.Downloading -> { answer("Dhaal AI is still downloading its model (${(ai.downloadProgress * 100).toInt()}%). Try again when it's done.", true); return@launch }
+                AiState.NeedsDownload -> { answer("Dhaal AI needs its model first. Open ✦ in the browser to download it once; after that it works offline.", true); return@launch }
+                AiState.Checking -> { answer("Dhaal AI is still getting ready. Try again in a moment.", true); return@launch }
+                AiState.Unavailable -> { answer("Dhaal AI isn't available on this phone.", true); return@launch }
+            }
             val p = ReaderAi.prompt(m.optString("task"), m.optString("text").take(ai.pageBudget), m.optString("title"), m.optString("lang"))
             runCatching { ai.ask(p.system, p.user) { answer(it, false) } }
                 .onSuccess { answer(it, true) }

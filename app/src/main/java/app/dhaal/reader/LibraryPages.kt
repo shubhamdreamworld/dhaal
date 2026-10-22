@@ -207,10 +207,16 @@ private fun EntryRow(runtime: org.mozilla.geckoview.GeckoRuntime, e: OpdsEntry, 
             Column(Modifier.weight(1f)) {
                 Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (e.author.isNotBlank()) Text(e.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                if (e.navigation == null && e.downloads.isNotEmpty()) Text(
-                    e.downloads.map { formatLabel(it.type) }.distinct().joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
-                )
+                if (e.navigation == null && e.downloads.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // One button per format (the first, best one is also what a tap on the row gets).
+                    e.downloads.distinctBy { formatLabel(it.type) }.forEach { l ->
+                        Text(
+                            formatLabel(l.type), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onDownload(l) }
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 else if (e.summary.isNotBlank()) Text(e.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)

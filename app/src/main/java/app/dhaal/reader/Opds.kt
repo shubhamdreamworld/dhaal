@@ -94,7 +94,8 @@ object Opds {
     private fun parse(input: InputStream, base: String): OpdsFeed {
         val p = Xml.newPullParser()
         p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-        p.setInput(input, null)
+        // Feeds are UTF-8 (Atom); letting the parser guess read some as UTF-16.
+        p.setInput(java.io.InputStreamReader(input, Charsets.UTF_8))
         var feedTitle = ""
         var next: String? = null
         val entries = mutableListOf<OpdsEntry>()
