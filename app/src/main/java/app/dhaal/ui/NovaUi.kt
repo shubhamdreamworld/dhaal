@@ -1,11 +1,7 @@
 package app.dhaal.ui
 
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -149,12 +145,16 @@ fun NovaHome(
     }
 }
 
-/** One soft accent glow that slowly breathes behind the search bar. */
+/**
+ * One soft accent glow behind the search bar. It brightens once as the page opens, then stays
+ * still: the endless "breathing" redrew the new-tab page every frame while it was on screen.
+ */
 @Composable
 private fun Glow() {
-    val t = rememberInfiniteTransition(label = "glow")
-    val a by t.animateFloat(0.16f, 0.28f, infiniteRepeatable(tween(4000), RepeatMode.Reverse), label = "a")
+    val glow = remember { androidx.compose.animation.core.Animatable(0.12f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { glow.animateTo(0.24f, tween(1_600)) }
     Canvas(Modifier.fillMaxWidth().height(520.dp)) {
+        val a = glow.value
         val c = Offset(size.width * 0.7f, size.height * 0.38f)
         drawCircle(Brush.radialGradient(listOf(Nova.Accent.copy(alpha = a), Color.Transparent), c, size.width * 0.75f), size.width * 0.75f, c)
         val c2 = Offset(size.width * 0.1f, size.height * 0.15f)

@@ -1,12 +1,8 @@
 package app.dhaal.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -41,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -162,12 +159,16 @@ fun NewTabPage(
     }
 }
 
-/** Slowly drifting colour glow behind the header. */
+/**
+ * Colour glow behind the header. It drifts once into place when the page opens and then stays
+ * still: an endless drift redrew the new-tab page every frame for as long as it was on screen.
+ */
 @Composable
 private fun Aurora(colors: List<Color>) {
-    val t = rememberInfiniteTransition(label = "aurora")
-    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Reverse), label = "phase")
+    val drift = remember { androidx.compose.animation.core.Animatable(0.2f) }
+    LaunchedEffect(Unit) { drift.animateTo(0.5f, tween(2_400, easing = LinearOutSlowInEasing)) }
     Canvas(Modifier.fillMaxWidth().height(380.dp)) {
+        val phase = drift.value
         val w = size.width
         val h = size.height
         colors.forEachIndexed { i, c ->

@@ -87,7 +87,8 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     var brightness by remember { mutableFloatStateOf(activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0 } ?: 0.5f) }
 
-    LaunchedEffect(media) { while (true) { position = media.position(); delay(500) } }
+    // The time readout only ticks while the controls are on screen (not for the whole video).
+    LaunchedEffect(media, visible) { position = media.position(); while (visible) { delay(500); position = media.position() } }
     LaunchedEffect(visible, media.playing, locked) { if (visible && media.playing && !locked) { delay(3500); visible = false } }
     LaunchedEffect(feedback) { if (feedback != null) { delay(700); feedback = null } }
     // Give the screen its normal brightness back after the video.

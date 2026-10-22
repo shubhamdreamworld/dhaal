@@ -42,7 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -82,9 +82,11 @@ fun VpnSheet(vpn: Vpn, onCheckIp: (String) -> Unit, onMessage: (String) -> Unit,
     val ring by animateColorAsState(
         when { on -> VpnGreen; connecting -> VpnAmber; else -> scheme.outline }, label = "ring",
     )
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        1f, if (connecting) 1.08f else 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "scale",
-    )
+    // Pulses only while connecting (it used to tick every frame even when there was nothing to show),
+    // read in the draw phase so the sheet doesn't recompose per frame.
+    val pulse = if (connecting) rememberInfiniteTransition(label = "pulse").animateFloat(
+        1f, 1.08f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "scale",
+    ) else null
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -107,7 +109,7 @@ fun VpnSheet(vpn: Vpn, onCheckIp: (String) -> Unit, onMessage: (String) -> Unit,
 
             // The button.
             Box(
-                Modifier.scale(pulse).size(168.dp).clip(CircleShape)
+                Modifier.graphicsLayer { val s = pulse?.value ?: 1f; scaleX = s; scaleY = s }.size(168.dp).clip(CircleShape)
                     .background(Brush.radialGradient(listOf(ring.copy(alpha = 0.35f), ring.copy(alpha = 0.08f))))
                     .clickable { vpn.toggle() },
                 contentAlignment = Alignment.Center,
