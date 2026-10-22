@@ -44,6 +44,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -85,7 +87,7 @@ import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
 import java.util.Date
 
-enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, Settings }
+enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, Settings, /* Reader: */ ReaderView, Library }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,9 +106,12 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Bookmark, if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (bookmarked) "Bookmarked" else "Bookmark"),
             Triple(MenuAction.Share, Icons.Rounded.Share, "Share"),
             Triple(MenuAction.UseAsApp, Icons.Rounded.InstallMobile, "Use as app"),
+            // Reader (app.dhaal.reader)
+            Triple(MenuAction.ReaderView, Icons.Rounded.AutoStories, "Reader view"),
+            Triple(MenuAction.Library, Icons.Rounded.LocalLibrary, "Library"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
         ).filter { (a, _, _) ->
-            !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp) ||
+            !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp, MenuAction.ReaderView) ||
                 a == MenuAction.Forward && !tab.canGoForward ||
                 // Already in app mode (the menu opened from the app-mode pill): nothing to switch to.
                 a == MenuAction.UseAsApp && tab.appMode)

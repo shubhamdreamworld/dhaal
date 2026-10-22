@@ -85,6 +85,10 @@ fun BrowserScreen(
     val bookmarked by vm.bookmarkedUrls.collectAsState()
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // The book you are reading, for the new-tab page's "Continue reading" card.
+    val readingBooks by remember { app.dhaal.reader.ReaderDb.get(context).dao().reading(1) }
+        .collectAsState(initial = emptyList())
+    val readingBook = readingBooks.firstOrNull()
     val appChromeDensity = LocalDensity.current.density
     val appChrome = remember { AppModeChrome(appChromeDensity) }
 
@@ -239,12 +243,15 @@ fun BrowserScreen(
                         onClearSites = { vm.clearHistory() },
                         onAi = { openAi() },
                         onSearch = { overlay = Overlay.Search },
-                        onOpen = { vm.load(it) },
+                        onOpen = { if (!it.startsWith(app.dhaal.reader.ReaderEntry.BOOK_SCHEME) || !app.dhaal.reader.ReaderEntry.openBookUrl(context, it)) vm.load(it) },
                         blocked = if (prefs.showStats) vm.shields.totalBlocked else 0,
                         vpn = vm.vpn,
                         onVpn = { vpnSheet = true },
                         onAsk = { q -> openAi(question = q) },
-                        continueReading = if (tab.private) null else continueReading ?: recentHistory.firstOrNull { h ->
+                        // The book you are reading comes first, then the last unfinished web page.
+                        continueReading = if (tab.private) null else continueReading ?: readingBook?.let { b ->
+                            ContinueReading(b.title, app.dhaal.reader.ReaderEntry.BOOK_SCHEME + b.id, "Continue your book · " + (b.fraction * 100).toInt() + "% read", b.fraction.toFloat())
+                        } ?: recentHistory.firstOrNull { h ->
                             // The last page you left without finishing: not open in a tab, not a search.
                             h.title.isNotBlank() && vm.tabs.none { it.url == h.url } && !h.url.contains("/search?") && !h.url.contains("?q=")
                         }?.let { ContinueReading(it.title, it.url, "Pick up where you left off · " + hostOf(it.url)) },
@@ -336,6 +343,9 @@ fun BrowserScreen(
             MenuAction.Share -> onShare(tab.url)
             MenuAction.UseAsApp -> { tab.appMode = true; appChrome.reveal(withHint = true) }
             MenuAction.Settings -> overlay = Overlay.Settings
+            // Reader (app.dhaal.reader)
+            MenuAction.ReaderView -> app.dhaal.reader.ReaderEntry.readerView(context, scope, tab.url, tab.title, tab.private)
+            MenuAction.Library -> app.dhaal.reader.ReaderEntry.openLibrary(context)
         }
     }
     if (clearAsk) androidx.compose.material3.AlertDialog(

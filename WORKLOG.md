@@ -120,6 +120,33 @@ Measured on the OPPO CPH2251 (8 GB) with a side-by-side debug build `app.dhaal.p
   next to the APK today) but doubles the download (arm64 APK 123 → 262 MB). Owner's call.
   GeckoView always starts its crash-helper process (~90 MB PSS); the library can't be dropped.
 
+## Reader (branch `reader`, 2026-10-23)
+
+Ebook reader, library and Reader view. Code: `app/src/main/java/app/dhaal/reader/`, a built-in
+extension `reader@dhaal.app` in `app/src/main/assets/reader/`. Shared files touched only at marked
+spots: `ui/Sheets.kt` (two menu items), `ui/BrowserScreen.kt` (their actions), `AndroidManifest.xml`
+(two activities).
+
+- **How it works.** `ReaderActivity` opens `moz-extension://…/reader.html?rid=…` in its own
+  GeckoSession. The page runs foliate-js (commit 78914aef, MIT) and asks for the book. The app sends the
+  bytes base64 in 768 KB pieces over the extension's background script and the native port
+  `dhaal_reader`. Port names may only hold word characters: `dhaal-reader` is refused.
+- **GeckoView traps (all fixed, remember them):**
+  - Frames of an extension page refuse blob: and srcdoc documents. foliate-js loads every chapter that way.
+    `frame-loader.js` loads the extension's `frame.html` and puts the parsed chapter into it.
+  - A session must be `setActive(true)`, or there are no animation frames and pages never lay out.
+  - A NaN in a port message crashes the app inside GeckoView's `Port.portMessage`. The background
+    script JSON-round-trips everything it sends.
+  - `setAllowedInPrivateBrowsing` restarts the extension. It is called only when needed, and the message
+    delegate goes on the object it returns. A reader page that loads during the restart reloads itself.
+- **Storage.** `reader.db` (Room: books, marks, read_days) and copies of the files in
+  `filesDir/books`. Reader settings are kept as JSON in `prefs reader`. Private Reader view passes
+  `EXTRA_PRIVATE`, which means a private session, FLAG_SECURE and no writes.
+- **PDF in the browser.** GeckoView 158 shows PDFs inline with its own pdf.js, which has a Download
+  button. The library uses foliate's vendored pdf.js 5.5.207.
+- **Testing.** Tested on the OPPO phone with a side-by-side debug install (`applicationIdSuffix ".reader"`,
+  never committed). Licences: `assets/reader/licenses/NOTICE.txt`, also shown in Library → Stats → ⓘ.
+
 ## Still to do
 
 1. **Test**:

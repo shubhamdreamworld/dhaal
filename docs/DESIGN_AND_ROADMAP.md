@@ -145,7 +145,8 @@ Status reviewed against the Kotlin app source and README on 22 Oct 2026. “Impl
 ### Later / deferred
 
 - [x] Basic downloads are present (Android DownloadManager); the planned resumable WorkManager engine and per-host politeness are still deferred.
-- [ ] Reader mode, translation, Dark Reader, tab groups, PWA installation and sync.
+- [x] **Reader and ebook reader** (branch `reader`, package `app.dhaal.reader`, assets `reader/`): menu → Reader view (Readability 0.6.0) and Library; EPUB, PDF, MOBI/AZW3, FB2, CBZ and TXT through foliate-js; see WORKLOG.md "Reader".
+- [ ] Translation, Dark Reader, tab groups, PWA installation and sync.
 - [ ] Safe Browsing integration (requires a Google API key and explicit opt-in).
 
 ### Acceptance test plan

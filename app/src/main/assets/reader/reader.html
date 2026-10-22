@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Dhaal reader</title>
+<link rel="stylesheet" href="reader.css">
+<script type="module" src="reader.js"></script>
+</head>
+<body class="theme-day">
+<div id="loading"><div class="spinner"></div><p id="loading-text">Opening…</p></div>
+<div id="book"></div>
+<div id="edge" title="Slide up or down to change brightness"></div>
+<div id="bright-pop" hidden></div>
+
+<header id="top" class="chrome">
+  <button id="b-back" class="icon" aria-label="Close book" data-i="back"></button>
+  <div id="title-box"><div id="t-title"></div><div id="t-sub"></div></div>
+  <button id="b-search" class="icon" aria-label="Search in book" data-i="search"></button>
+  <button id="b-mark" class="icon" aria-label="Bookmark this page" data-i="bookmark"></button>
+  <button id="b-more" class="icon" aria-label="More" data-i="more"></button>
+</header>
+
+<footer id="bottom" class="chrome">
+  <div class="row">
+    <span id="p-pct">0%</span>
+    <input id="slider" type="range" min="0" max="1" step="any" value="0" aria-label="Position in book">
+    <span id="p-left"></span>
+  </div>
+  <div class="row tools">
+    <button id="b-toc" class="tool" data-i="toc"><span>Contents</span></button>
+    <button id="b-notes" class="tool" data-i="note"><span>Notes</span></button>
+    <button id="b-tts" class="tool" data-i="speak"><span>Listen</span></button>
+    <button id="b-style" class="tool" data-i="format"><span>Display</span></button>
+  </div>
+</footer>
+
+<div id="mini"><span id="m-chapter"></span><span id="m-info"></span></div>
+
+<div id="selbar" hidden>
+  <div class="colors">
+    <button class="dot" data-color="#f5d33b" aria-label="Yellow highlight"></button>
+    <button class="dot" data-color="#5fd38a" aria-label="Green highlight"></button>
+    <button class="dot" data-color="#5aa9f5" aria-label="Blue highlight"></button>
+    <button class="dot" data-color="#f57ab0" aria-label="Pink highlight"></button>
+  </div>
+  <div class="acts">
+    <button data-act="note">Note</button>
+    <button data-act="copy">Copy</button>
+    <button data-act="explain">✦ Explain</button>
+    <button data-act="define">Define</button>
+    <button data-act="translate">Translate</button>
+    <button data-act="search">Search</button>
+    <button data-act="speak">Read from here</button>
+    <button data-act="share">Share</button>
+  </div>
+</div>
+
+<div id="ttsbar" hidden>
+  <button id="tts-prev" class="icon" data-i="prev" aria-label="Previous paragraph"></button>
+  <button id="tts-play" class="icon big" data-i="pause" aria-label="Pause"></button>
+  <button id="tts-next" class="icon" data-i="next" aria-label="Next paragraph"></button>
+  <button id="tts-rate" class="pill" aria-label="Speed">1×</button>
+  <button id="tts-sleep" class="pill" aria-label="Sleep timer">Sleep</button>
+  <button id="tts-stop" class="icon" data-i="close" aria-label="Stop reading aloud"></button>
+</div>
+
+<div id="scrim" hidden></div>
+<section id="sheet" hidden>
+  <div class="grab"></div>
+  <div id="sheet-head"><h2 id="sheet-title"></h2><button id="sheet-close" class="icon" data-i="close" aria-label="Close"></button></div>
+  <div id="sheet-body"></div>
+</section>
+
+<div id="toast" hidden></div>
+</body>
+</html>
