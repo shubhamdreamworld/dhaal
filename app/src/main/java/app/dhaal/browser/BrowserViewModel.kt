@@ -60,6 +60,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     var findQuery by mutableStateOf<String?>(null)
     var findResult by mutableStateOf("")
+    /** The screen's dynamic toolbar follows page scrolling: (tab, dy, scrollY), in CSS px. */
+    var onPageScroll: ((Tab, Int, Int) -> Unit)? = null
     /** The zoom bar (menu → Zoom) is open over the page. */
     var zoomBar by mutableStateOf(false)
 
@@ -287,7 +289,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 tab.loading = true
-                tab.barHidden = false
+                tab.lastScrollY = 0
+                tab.pageStarts++
                 tab.progress = 0.05f
             }
 
@@ -391,12 +394,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         s.scrollDelegate = object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
                 val dy = scrollY - tab.lastScrollY
-                when {
-                    scrollY < 48 -> tab.barHidden = false
-                    dy > 18 -> tab.barHidden = true
-                    dy < -18 -> tab.barHidden = false
-                }
-                if (kotlin.math.abs(dy) > 18 || scrollY < 48) tab.lastScrollY = scrollY
+                tab.lastScrollY = scrollY
+                if (tab.id == selectedId) onPageScroll?.invoke(tab, dy, scrollY)
             }
         }
         s.historyDelegate = object : GeckoSession.HistoryDelegate {

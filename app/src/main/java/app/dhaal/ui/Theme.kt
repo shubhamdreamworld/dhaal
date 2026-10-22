@@ -42,14 +42,31 @@ private val PrivateScheme = darkColorScheme(
     onSurface = Color(0xFFEDE5FF), onSurfaceVariant = Color(0xFFCBC0E6),
 )
 
+/**
+ * One type scale for every screen (Material 3 sizes): tight, heavy display and headline
+ * styles for the few big moments, semibold titles, regular body, medium labels.
+ */
 private val DhaalType = Typography().run {
     copy(
+        displaySmall = displaySmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
+        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.75).sp),
         headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold),
+        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
         titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = bodyLarge.copy(lineHeight = 24.sp),
         labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.copy(fontWeight = FontWeight.Medium),
     )
 }
+
+/** AMOLED black: the same look with pure-black backgrounds (Settings → Appearance). */
+private fun ColorScheme.amoled() = copy(
+    background = Color.Black, surface = Color.Black,
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF07080B),
+    surfaceContainer = Color(0xFF0D0F14), surfaceContainerHigh = Color(0xFF14171E), surfaceContainerHighest = Color(0xFF1C2029),
+)
 
 // ---- Nova: the default look. Clean dark, one glowing accent (Brave-like calm, futuristic light) ----
 
@@ -76,7 +93,7 @@ private val NovaScheme = darkColorScheme(
 val LocalNova = staticCompositionLocalOf { false }
 
 @Composable
-fun DhaalTheme(mode: ThemeMode, private: Boolean, content: @Composable () -> Unit) {
+fun DhaalTheme(mode: ThemeMode, private: Boolean, amoled: Boolean = false, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.Future, ThemeMode.Dark -> true
         ThemeMode.System -> isSystemInDarkTheme()
@@ -84,13 +101,14 @@ fun DhaalTheme(mode: ThemeMode, private: Boolean, content: @Composable () -> Uni
     }
     val ctx = LocalContext.current
     val future = mode == ThemeMode.Future
-    val scheme: ColorScheme = when {
+    val base: ColorScheme = when {
         private -> PrivateScheme
         future -> NovaScheme
         Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> DarkBrand
         else -> LightBrand
     }
+    val scheme = if (amoled && dark && !private) base.amoled() else base
     CompositionLocalProvider(LocalNova provides (future && !private)) {
         MaterialTheme(colorScheme = scheme, typography = DhaalType, content = content)
     }

@@ -40,6 +40,8 @@ data class PrefsState(
     val showStats: Boolean = true,
     /** Warp Points (most visited sites) on the new-tab page. */
     val showTopSites: Boolean = true,
+    /** Pure black backgrounds (saves power on OLED screens). */
+    val amoled: Boolean = false,
 ) {
     val engine: SearchEngine get() = SearchEngines.firstOrNull { it.id == engineId } ?: SearchEngines[0]
 }
@@ -65,6 +67,7 @@ class Prefs private constructor(private val sp: SharedPreferences) {
             putBoolean("clearOnExit", n.clearOnExit)
             putBoolean("showStats", n.showStats)
             putBoolean("showTopSites", n.showTopSites)
+            putBoolean("amoled", n.amoled)
         }
     }
 
@@ -82,6 +85,7 @@ class Prefs private constructor(private val sp: SharedPreferences) {
             clearOnExit = sp.getBoolean("clearOnExit", d.clearOnExit),
             showStats = sp.getBoolean("showStats", d.showStats),
             showTopSites = sp.getBoolean("showTopSites", d.showTopSites),
+            amoled = sp.getBoolean("amoled", d.amoled),
         )
     }
 

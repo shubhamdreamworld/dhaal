@@ -84,9 +84,11 @@ fun NewTabPage(
     vpn: Vpn? = null,
     onVpn: () -> Unit = {},
     statsCard: @Composable () -> Unit = {},
+    onAsk: (String) -> Unit = {},
+    continueReading: ContinueReading? = null,
 ) {
     if (LocalNova.current) {
-        NovaHome(topSites, onSearch, onOpen, blocked, vpn, onVpn, onRemoveSite, onClearSites, onAi)
+        NovaHome(topSites, onSearch, onOpen, blocked, vpn, onVpn, onRemoveSite, onClearSites, onAi, onAsk, continueReading)
         return
     }
     val scheme = MaterialTheme.colorScheme
