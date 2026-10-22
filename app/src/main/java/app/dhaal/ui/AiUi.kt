@@ -64,6 +64,7 @@ import app.dhaal.ai.AiPrompts
 import app.dhaal.ai.AiState
 import app.dhaal.ai.AiTask
 import app.dhaal.ai.DhaalAi
+import app.dhaal.ai.DhaalModel
 import app.dhaal.ai.PageReader
 import app.dhaal.browser.Tab
 import kotlinx.coroutines.Job
@@ -86,7 +87,7 @@ fun AiSetup(ai: DhaalAi) {
                 } else {
                     Text("Get Dhaal's AI model", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "A one-time ${app.dhaal.ai.DhaalAi.MODEL_MB} MB download (use Wi-Fi). After that, summaries, questions and scam checks run fully on your phone, even offline.",
+                        "A one-time ${ai.model.mb} MB download (use Wi-Fi). After that, summaries, questions and scam checks run fully on your phone, even offline.",
                         color = scheme.onSurfaceVariant,
                     )
                 }
@@ -130,14 +131,33 @@ fun AiSettings(ai: DhaalAi) {
                     val sub = when (e) {
                         AiEngine.Auto -> "Uses the phone's built-in AI when it has one, otherwise Dhaal's model"
                         AiEngine.BuiltIn -> "Gemini Nano: $builtIn"
-                        AiEngine.Dhaal -> "Qwen2.5 0.5B, ${DhaalAi.MODEL_MB} MB" + if (ai.modelSizeMb > 0) " · downloaded" else ""
+                        AiEngine.Dhaal -> "${ai.model.label}: ${ai.model.detail}, ${ai.model.mb} MB" + if (ai.modelSizeMb > 0) " · downloaded" else ""
                         AiEngine.Off -> "Hide all AI features"
                     }
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
         }
-        if (ai.modelSizeMb > 0) androidx.compose.material3.TextButton(onClick = { ai.deleteModel() }) { Text("Delete Dhaal's model (${ai.modelSizeMb} MB)") }
+        // Which Dhaal model, and what each one takes on the phone. The model is in RAM only while
+        // you use it (it is closed a minute after the last answer).
+        if (ai.engine != AiEngine.Off && ai.engine != AiEngine.BuiltIn) {
+            Spacer(Modifier.height(8.dp))
+            Text("Dhaal model", style = MaterialTheme.typography.titleSmall)
+            DhaalModel.entries.forEach { m ->
+                val size = ai.sizeMb(m)
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(ai.model == m, { ai.chooseModel(m) })
+                    Column(Modifier.weight(1f)) {
+                        Text(m.label + if (m == DhaalModel.Standard) " (default)" else "")
+                        Text(
+                            m.detail + " · " + if (size > 0) "$size MB on this phone" else "${m.mb} MB download",
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    if (size > 0) androidx.compose.material3.TextButton(onClick = { ai.deleteModel(m) }) { Text("Delete") }
+                }
+            }
+        }
         if (ai.state != AiState.Ready && ai.state != AiState.Off) AiSetup(ai)
     }
 }

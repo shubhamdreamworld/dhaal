@@ -1,6 +1,9 @@
 package app.dhaal
 
 import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import app.dhaal.browser.PrivacyLockdown
 import app.dhaal.data.Prefs
 import org.mozilla.geckoview.ContentBlocking
@@ -15,8 +18,20 @@ class DhaalApp : Application() {
     /** The built-in Tor VPN; lives as long as the process so the tunnel survives screen changes. */
     val vpn by lazy { app.dhaal.browser.Vpn(this, runtime).also { it.install() } }
 
+    private val aiLazy = lazy { app.dhaal.ai.DhaalAi(this) }
     /** On-device AI (built-in Gemini Nano or Dhaal's downloadable model). */
-    val ai by lazy { app.dhaal.ai.DhaalAi(this) }
+    val ai by aiLazy
+
+    override fun onCreate() {
+        super.onCreate()
+        // The AI never works in the background: when no Dhaal screen is visible any answer
+        // being written stops and the model leaves RAM (it reloads on the next question).
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) {
+                if (aiLazy.isInitialized()) ai.onBackground()
+            }
+        })
+    }
 
     val runtime: GeckoRuntime by lazy {
         val p = prefs.value
