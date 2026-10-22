@@ -22,6 +22,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
@@ -82,7 +85,7 @@ import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
 import java.util.Date
 
-enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Desktop, Bookmark, Share, UseAsApp, Settings }
+enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, Settings }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,12 +99,13 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.History, Icons.Rounded.History, "History"),
             Triple(MenuAction.Downloads, Icons.Rounded.Download, "Downloads"),
             Triple(MenuAction.Find, Icons.Rounded.FindInPage, "Find in page"),
+            Triple(MenuAction.Zoom, Icons.Rounded.ZoomIn, "Zoom"),
             Triple(MenuAction.Desktop, Icons.Rounded.DesktopWindows, if (tab.desktopMode) "Mobile site" else "Desktop site"),
             Triple(MenuAction.Bookmark, if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (bookmarked) "Bookmarked" else "Bookmark"),
             Triple(MenuAction.Share, Icons.Rounded.Share, "Share"),
             Triple(MenuAction.UseAsApp, Icons.Rounded.InstallMobile, "Use as app"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
-        ).filter { (a, _, _) -> !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp) || a == MenuAction.Forward && !tab.canGoForward) }
+        ).filter { (a, _, _) -> !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp) || a == MenuAction.Forward && !tab.canGoForward) }
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             items(items, key = { it.first }) { (action, icon, label) ->
                 Column(
@@ -189,6 +193,34 @@ fun FindBar(vm: BrowserViewModel) {
             IconButton(onClick = { vm.find(q, forward = false) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous match") }
             IconButton(onClick = { vm.find(q, forward = true) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Next match") }
             IconButton(onClick = { vm.find(null) }) { Icon(Icons.Rounded.Close, "Close find") }
+        }
+    }
+}
+
+/** Page zoom, like Ctrl − / Ctrl + on a laptop (menu → Zoom). Remembered per site. */
+@Composable
+fun ZoomBar(vm: BrowserViewModel) {
+    if (!vm.zoomBar) return
+    val tab = vm.selected ?: return
+    val level = app.dhaal.browser.Zoom.levelOf(tab)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ZoomIn, null, Modifier.padding(horizontal = 8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (tab.private) "Zoom (this page)" else "Zoom · ${tab.displayHost}",
+                style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { vm.zoom(up = false) }, enabled = level > app.dhaal.browser.Zoom.steps.first()) {
+                Icon(Icons.Rounded.Remove, "Smaller")
+            }
+            TextButton(onClick = { vm.resetZoom() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("$level%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            IconButton(onClick = { vm.zoom(up = true) }, enabled = level < app.dhaal.browser.Zoom.steps.last()) {
+                Icon(Icons.Rounded.Add, "Bigger")
+            }
+            IconButton(onClick = { vm.zoomBar = false }) { Icon(Icons.Rounded.Close, "Close zoom") }
         }
     }
 }

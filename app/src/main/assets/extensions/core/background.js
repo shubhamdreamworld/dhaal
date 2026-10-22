@@ -64,6 +64,29 @@ async function setSpeed(m) {
   return false;
 }
 
+// ---- page zoom ----------------------------------------------------------------------------
+// The app owns the levels (host → factor) and sends them on connect and on every change; they
+// are kept in storage too, so a page opened before the app reconnects still gets its level.
+let zooms = null;
+const zoomsReady = browser.storage.local.get("zooms").then(r => { if (!zooms) zooms = r.zooms || {}; });
+const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ""; } };
+
+browser.runtime.onMessage.addListener((m, sender) => {
+  if (!m || m.type !== "zoom?") return undefined;
+  return zoomsReady.then(() => zooms[hostOf(sender.url || (sender.tab && sender.tab.url))] || 1);
+});
+
+async function applyZoom(host, factor, url) {
+  let tabs = [];
+  try { tabs = await browser.tabs.query({}); } catch (e) {}
+  const want = strip(url);
+  for (const t of tabs) {
+    // Saved levels go to every tab of the site; a private tab's level only to that page.
+    if (want ? strip(t.url) !== want : hostOf(t.url) !== host) continue;
+    try { await browser.tabs.sendMessage(t.id, { type: "zoom", factor }, { frameId: 0 }); } catch (e) {}
+  }
+}
+
 function connect() {
   let port;
   try { port = browser.runtime.connectNative("dhaal"); } catch (e) { setTimeout(connect, 1000); return; }
@@ -77,6 +100,22 @@ function connect() {
             text: page.text || "", selection: page.selection || "" });
         } catch (e) {}
       });
+    }
+    if (m.type === "zooms") {
+      zooms = m.zooms || {};
+      browser.storage.local.set({ zooms });
+    }
+    if (m.type === "zoom") {
+      const f = Number(m.factor) || 1;
+      if (m.save) {
+        zoomsReady.then(() => {
+          if (f === 1) delete zooms[m.host]; else zooms[m.host] = f;
+          browser.storage.local.set({ zooms });
+          applyZoom(m.host, f, null);
+        });
+      } else {
+        applyZoom(m.host, f, m.url);
+      }
     }
     if (m.type === "speed") {
       setSpeed(m).then(ok => { try { port.postMessage({ type: "speed", id: m.id, ok }); } catch (e) {} });

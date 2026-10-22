@@ -60,6 +60,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     var findQuery by mutableStateOf<String?>(null)
     var findResult by mutableStateOf("")
+    /** The zoom bar (menu → Zoom) is open over the page. */
+    var zoomBar by mutableStateOf(false)
 
     val bookmarks = dao.bookmarks().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val bookmarkedUrls = bookmarks.map { l -> l.map { it.url }.toSet() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -79,6 +81,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private var saveJob: Job? = null
 
     init {
+        Zoom.init(app)
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { dao.savedTabs() }
             if (tabs.isEmpty()) {
@@ -215,6 +218,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         t.session.reload()
     }
 
+    /** Page zoom, one step smaller or bigger (like Ctrl − / Ctrl +). */
+    fun zoom(up: Boolean) {
+        val t = selected ?: return
+        if (!Zoom.set(t, Zoom.next(Zoom.levelOf(t), up))) events.tryEmit(BrowserEvent.Message("Zoom is not ready yet. Try again in a moment."))
+    }
+
+    fun resetZoom() { selected?.let { Zoom.set(it, 100) } }
+
     fun find(query: String?, forward: Boolean = true) {
         val t = selected ?: return
         findQuery = query
@@ -240,7 +251,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteBookmark(url: String) = viewModelScope.launch(Dispatchers.IO) { dao.deleteBookmark(url) }
     fun deleteHistory(id: Long) = viewModelScope.launch(Dispatchers.IO) { dao.deleteHistory(id) }
-    fun clearHistory(since: Long = 0) = viewModelScope.launch(Dispatchers.IO) { dao.clearHistorySince(since) }
+    fun clearHistory(since: Long = 0) = viewModelScope.launch(Dispatchers.IO) {
+        dao.clearHistorySince(since)
+        // Saved zoom levels name the sites you visited: "all time" forgets them too.
+        if (since == 0L) withContext(Dispatchers.Main) { Zoom.clearAll() }
+    }
     /** Forget one site: it disappears from Warp Points, history and suggestions. */
     fun deleteSite(host: String) = viewModelScope.launch(Dispatchers.IO) { dao.deleteSite(host) }
 

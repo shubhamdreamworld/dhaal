@@ -21,8 +21,19 @@ object CoreLink {
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
     private val ids = AtomicInteger()
 
+    private val onConnect = mutableListOf<() -> Unit>()
+
+    /** Runs [block] on every (re)connect of the background script, e.g. to send it state. */
+    fun onConnected(block: () -> Unit) {
+        onConnect += block
+        if (port != null) block()
+    }
+
     /** The background script connected (or reconnected). */
-    fun connected(p: WebExtension.Port) { port = p }
+    fun connected(p: WebExtension.Port) {
+        port = p
+        onConnect.forEach { runCatching { it() } }
+    }
 
     fun disconnected(p: WebExtension.Port) {
         if (port === p) port = null

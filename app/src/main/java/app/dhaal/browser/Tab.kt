@@ -53,8 +53,10 @@ class Tab(
     var lazyLoad = false
     /** What this tab is playing (null = nothing). */
     var media by mutableStateOf<TabMedia?>(null)
-    /** Content-script ports of frames that played media (for the speed control). */
+    /** Playback speed chosen in the video controls (re-sent when the tab starts playing). */
     var speed by mutableStateOf(1.0)
+    /** Page zoom set in this tab only (a private tab; null = the site's saved level, [Zoom]). */
+    var zoom by mutableStateOf<Int?>(null)
     /** "Use as app": this site full screen with no browser bars, until you leave app mode. */
     var appMode by mutableStateOf(false)
     /** Toolbar tucked away while scrolling down a page (comes back on scroll up). */

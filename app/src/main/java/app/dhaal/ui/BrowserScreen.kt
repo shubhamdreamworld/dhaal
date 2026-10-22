@@ -91,13 +91,14 @@ fun BrowserScreen(
             // In app mode Back goes back in the site; at the start it leaves app mode, not Dhaal.
             tab.appMode && !tab.canGoBack -> tab.appMode = false
             vm.findQuery != null -> vm.find(null)
+            vm.zoomBar -> vm.zoomBar = false
             overlay != Overlay.None -> overlay = Overlay.None
             !vm.back() -> onExit()
         }
     }
 
     val imeOpen = WindowInsets.isImeVisible
-    val showBar = !tab.fullscreen && !tab.appMode && !(imeOpen && !tab.isNewTab) && !(tab.barHidden && !tab.isNewTab && vm.findQuery == null)
+    val showBar = !tab.fullscreen && !tab.appMode && !(imeOpen && !tab.isNewTab) && !(tab.barHidden && !tab.isNewTab && vm.findQuery == null && !vm.zoomBar)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().then(if (tab.fullscreen || tab.appMode) Modifier else Modifier.statusBarsPadding())) {
@@ -154,6 +155,7 @@ fun BrowserScreen(
                 }
             }
             FindBar(vm)
+            ZoomBar(vm)
             if (prefs.barPosition == BarPosition.Bottom) Box(Modifier.then(if (showBar) Modifier.navigationBarsPadding() else Modifier)) { bar() }
         }
     }
@@ -177,6 +179,7 @@ fun BrowserScreen(
             MenuAction.History -> overlay = Overlay.History
             MenuAction.Downloads -> onDownloads()
             MenuAction.Find -> vm.find("")
+            MenuAction.Zoom -> { vm.find(null); vm.zoomBar = true }
             MenuAction.Desktop -> vm.toggleDesktop()
             MenuAction.Bookmark -> vm.toggleBookmark()
             MenuAction.Share -> onShare(tab.url)
