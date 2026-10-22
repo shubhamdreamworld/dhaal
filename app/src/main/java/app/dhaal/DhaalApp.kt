@@ -24,10 +24,14 @@ class DhaalApp : Application() {
         PrivacyLockdown.write(this, safeBrowsing = p.safeBrowsing, doh = p.doh)
         val settings = GeckoRuntimeSettings.Builder()
             .arguments(arrayOf("-profile", PrivacyLockdown.profileDir(this).absolutePath))
-            // Strict tracking protection: trackers, fingerprinters, cryptominers, social trackers.
+            // Strict tracking protection: ad, analytics and social trackers, fingerprinters,
+            // cryptominers. Minus the "tracking content" category (2026-10-23): it blocks whole
+            // CDNs such as www.gstatic.com, so every Flutter web app (CanvasKit is loaded from
+            // there) stayed a blank page. uBlock Origin still blocks the trackers in it by its
+            // own lists, without breaking the files sites need to run.
             .contentBlocking(
                 ContentBlocking.Settings.Builder()
-                    .antiTracking(ContentBlocking.AntiTracking.STRICT)
+                    .antiTracking(ContentBlocking.AntiTracking.STRICT and ContentBlocking.AntiTracking.CONTENT.inv())
                     .safeBrowsing(if (p.safeBrowsing) ContentBlocking.SafeBrowsing.DEFAULT else ContentBlocking.SafeBrowsing.NONE)
                     .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
                     .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
