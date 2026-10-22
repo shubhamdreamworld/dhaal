@@ -409,22 +409,3 @@ private fun DownloadsDialog(onDismiss: () -> Unit, onOpen: (Uri) -> Unit) {
     )
 }
 
-@Composable
-internal fun ComingSoon(text: String) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun CatalogsPage(onBack: () -> Unit) {
-    Column { LibHeader("Free books", onBack); ComingSoon("Free, legal catalogs (Project Gutenberg, Standard Ebooks, Internet Archive).") }
-}
-
-@Composable
-private fun StatsPage(onBack: () -> Unit) {
-    Column { LibHeader("Reading stats", onBack); ComingSoon("Reading stats") }
-}
-
-@Suppress("unused")
-private fun toast(context: android.content.Context, s: String) = Toast.makeText(context, s, Toast.LENGTH_SHORT).show()

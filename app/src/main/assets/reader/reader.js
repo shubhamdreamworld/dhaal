@@ -2,6 +2,7 @@
 // Talks to the app through background.js (port "reader:<rid>"): the app sends the book's bytes,
 // keeps positions, bookmarks, highlights and settings in its own database on the phone, speaks
 // with Android's text-to-speech, and runs Dhaal AI on the phone. Nothing goes to a server.
+import './frame-loader.js'
 import './lib/foliate/view.js'
 import { Overlayer } from './lib/foliate/overlayer.js'
 import * as CFI from './lib/foliate/epubcfi.js'
@@ -130,6 +131,7 @@ H.init = m => {
     S = { ...DEFAULTS, ...(m.settings || {}) }
     marks = m.marks || []
     ephemeral = !!m.book.private
+    H.insets({ top: m.insetTop })
     chunks = new Array(m.chunks)
     waiting = m.chunks
     applyChrome()
@@ -143,6 +145,12 @@ H.chunk = m => {
     if (--waiting === 0) openBook().catch(e => { console.error(e); fail(String(e?.message || e)) })
 }
 H.error = m => fail(m.text)
+let insetTop = 0
+H.insets = m => {
+    insetTop = Number(m.top) || 0
+    document.documentElement.style.setProperty('--safe-top', `${insetTop}px`)
+    if (view) applySettings()
+}
 
 const fail = text => {
     $('#loading').hidden = false
@@ -166,7 +174,7 @@ async function openBook() {
     isFixed = view.isFixedLayout
 
     view.addEventListener('relocate', e => onRelocate(e.detail))
-    view.addEventListener('load', e => onDocLoad(e.detail))
+    view.addEventListener('load', e => { console.log('reader: section loaded', e.detail.index); onDocLoad(e.detail) })
     view.addEventListener('create-overlay', e => {
         const { index } = e.detail
         for (const h of marks) if (h.kind === 'highlight')
@@ -194,7 +202,7 @@ async function openBook() {
     const last = init.last
     const lastLocation = last?.cfi || (last?.fraction > 0 ? { fraction: last.fraction } : null)
     console.log("reader: init at", JSON.stringify(lastLocation), "fixed", isFixed)
-    const shown = setTimeout(() => { $("#loading").hidden = true }, 8000)
+    setTimeout(() => { $("#loading").hidden = true }, 8000)
     try { await view.init({ lastLocation, showTextStart: !lastLocation }) }
     catch (e) { console.warn(e); await view.init({ showTextStart: true }) }
     $('#loading').hidden = true
@@ -238,7 +246,7 @@ function applySettings() {
         r.setStyles?.(bookCSS())
         r.setAttribute('flow', S.flow)
         r.setAttribute('gap', `${S.margin}%`)
-        r.setAttribute('margin', S.flow === 'scrolled' ? '24px' : '40px')
+        r.setAttribute('margin', `${Math.max(S.flow === 'scrolled' ? 24 : 40, insetTop + 24)}px`)
         r.setAttribute('max-inline-size', '720px')
         r.setAttribute('max-column-count', S.twoPage ? '2' : '1')
         if (S.animated) r.setAttribute('animated', ''); else r.removeAttribute('animated')
@@ -250,10 +258,15 @@ function applySettings() {
 const sheetOpen = () => !$('#sheet').hidden
 function turn(dir) {
     lastAct = Date.now()
+    clearSearchMarks()
     if (!view) return
     if (dir > 0) view.next(); else view.prev()
 }
+// Search hits stay outlined on the page you jumped to, until you move on.
+let searchMarks = false
+const clearSearchMarks = () => { if (searchMarks) { searchMarks = false; view?.clearSearch() } }
 function tapSide(left) {
+    clearSearchMarks()
     if (!view) return
     lastAct = Date.now()
     if (left) view.goLeft(); else view.goRight()
@@ -569,7 +582,7 @@ async function runSearch(query) {
                 if (!it.cfi) continue
                 count++
                 const { pre = '', match = '', post = '' } = it.excerpt ?? {}
-                ul.append(li(`<span class="ex">${esc(r.label ?? '')}</span>${esc(pre)}<mark class="q">${esc(match)}</mark>${esc(post)}`, () => { closeSheet(); view.goTo(it.cfi) }))
+                ul.append(li(`<span class="ex">${esc(r.label ?? '')}</span>${esc(pre)}<mark class="q">${esc(match)}</mark>${esc(post)}`, () => { closeSheet(); searchMarks = true; view.goTo(it.cfi) }))
                 if (count === 1) out.replaceChildren(ul)
             }
         }

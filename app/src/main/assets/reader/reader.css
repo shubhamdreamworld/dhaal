@@ -1,13 +1,13 @@
 /* Dhaal reader chrome. The book itself is styled through foliate's setStyles (reader.js). */
 :root {
   --accent: #8b7cff;
-  --bg: #ffffff; --fg: #1b1b1f; --muted: #6b6b75; --bar: rgba(250, 250, 252, .97); --line: rgba(0, 0, 0, .1);
+  --bg: #ffffff; --fg: #1b1b1f; --muted: #6b6b75; --bar: #fafafc; --line: rgba(0, 0, 0, .1);
   --chip: rgba(0, 0, 0, .06);
   --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
-body.theme-sepia { --bg: #f4ecd8; --fg: #5b4636; --muted: #8d7a66; --bar: rgba(240, 231, 208, .97); --line: rgba(91, 70, 54, .15); --chip: rgba(91, 70, 54, .08); }
-body.theme-night { --bg: #1d1e22; --fg: #d7d7db; --muted: #93939c; --bar: rgba(30, 31, 36, .97); --line: rgba(255, 255, 255, .1); --chip: rgba(255, 255, 255, .08); }
-body.theme-amoled { --bg: #000000; --fg: #c9c9cf; --muted: #8a8a93; --bar: rgba(10, 10, 12, .97); --line: rgba(255, 255, 255, .12); --chip: rgba(255, 255, 255, .08); }
+body.theme-sepia { --bg: #f4ecd8; --fg: #5b4636; --muted: #8d7a66; --bar: #efe5cc; --line: rgba(91, 70, 54, .15); --chip: rgba(91, 70, 54, .08); }
+body.theme-night { --bg: #1d1e22; --fg: #d7d7db; --muted: #93939c; --bar: #26272c; --line: rgba(255, 255, 255, .1); --chip: rgba(255, 255, 255, .08); }
+body.theme-amoled { --bg: #000000; --fg: #c9c9cf; --muted: #8a8a93; --bar: #0c0c0e; --line: rgba(255, 255, 255, .12); --chip: rgba(255, 255, 255, .08); }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);

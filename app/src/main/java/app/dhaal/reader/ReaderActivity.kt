@@ -56,6 +56,7 @@ class ReaderActivity : ComponentActivity() {
     private var source = ""
     private var volumeKeys = true
     private var keepOn = true
+    private var cutoutTop = 0f
     private var ttsOn = false
     private var exitAsked = false
     /** The book went to the current page load (the page says hello until it gets it). */
@@ -73,6 +74,7 @@ class ReaderActivity : ComponentActivity() {
         private = intent.getBooleanExtra(EXTRA_PRIVATE, false)
         if (private) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
         immersive(true)
 
         tts = ReaderTts(
@@ -88,7 +90,10 @@ class ReaderActivity : ComponentActivity() {
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             // The reader page stays; a web link in a book opens in the browser.
             override fun onLoadRequest(s: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
-                if (request.uri.startsWith("moz-extension:") || request.uri.startsWith("about:")) return null
+                // The book's pages are blob: documents in frames; only web addresses leave for the browser.
+                android.util.Log.d("Reader", "load request ${request.uri.take(60)} target=${request.target}")
+                if (!request.uri.startsWith("http")) return null
+                android.util.Log.d("Reader", "load request ${request.uri.take(60)} target=${request.target}")
                 if (request.uri.startsWith("http")) openInBrowser(request.uri)
                 return GeckoResult.fromValue(AllowOrDeny.DENY)
             }
@@ -105,6 +110,13 @@ class ReaderActivity : ComponentActivity() {
         val view = GeckoView(this)
         view.setSession(session)
         setContentView(view)
+        // Pages go edge to edge (no black band at a notch); the reader keeps its bars clear of the cutout.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            cutoutTop = c.top / resources.displayMetrics.density
+            toPage(JSONObject().put("type", "insets").put("top", cutoutTop))
+            insets
+        }
 
         ReaderLink.register(rid) { m -> runOnUiThread { onPage(m) } }
         ReaderLink.install(dhaal.runtime) { reload() }
@@ -230,6 +242,7 @@ class ReaderActivity : ComponentActivity() {
             .put("settings", library.settings)
             .put("seenHint", library.hintSeen)
             .put("systemBrightness", systemBrightness())
+            .put("insetTop", cutoutTop)
             .put("chunks", n)
             .put("marks", JSONArray().apply {
                 marks.forEach { mk ->
@@ -340,6 +353,18 @@ class ReaderActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // An inactive session gets no animation frames, and foliate-js lays pages out in them.
+    override fun onResume() {
+        super.onResume()
+        session.setActive(true)
+    }
+
+    override fun onPause() {
+        // Keep running while reading aloud (the next paragraph comes from the page).
+        if (!ttsOn) session.setActive(false)
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
