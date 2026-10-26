@@ -129,10 +129,10 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
                         if (r > 1.15f || r < 0.87f) {
                             val fill = r > 1.15f
                             done = true
-                            if (fill != tab.videoFill) {
-                                WebMedia.setFill(tab, fill)
-                                feedback = if (fill) "Zoomed to fill" else "Fit to screen"
-                            }
+                            // Always sent: the page may have lost the zoom on its own, so a
+                            // second spread must still reach it.
+                            WebMedia.setFill(tab, fill)
+                            feedback = if (fill) "Zoomed to fill" else "Fit to screen"
                         }
                     }
                 }

@@ -18,14 +18,27 @@ browser.runtime.onMessage.addListener(m => {
 // Spreading two fingers on a full-screen video zooms it until the picture covers the whole
 // screen (the edges are cut, as in the YouTube app); pinching puts the black bars back. Done
 // with a transform on the biggest video, so the site's own sizing of its player is left alone.
+// The site may rewrite the video's style at any moment (YouTube sets it again on every layout
+// pass), which wiped the zoom so a second spread seemed to do nothing until the page was
+// reloaded (owner, 27 Oct 2026). So the zoom is watched and put back, and measured again
+// whenever the video or the screen changes size.
 let fill = false;
 let filled = null;
+let want = "";
+let settle = 0;
+const watch = new MutationObserver(() => {
+  if (!fill || !filled) return;
+  if (filled.style.getPropertyValue("transform") !== want) schedule(0);
+});
 function unfill() {
+  watch.disconnect();
   if (!filled) return;
   filled.style.removeProperty("transform");
   filled.style.removeProperty("transform-origin");
   filled = null;
+  want = "";
 }
+function schedule(ms) { clearTimeout(settle); settle = setTimeout(applyFill, ms); }
 function applyFill() {
   unfill();
   if (!fill) return;
@@ -43,17 +56,24 @@ function applyFill() {
   const k = Math.min(Math.max(W / cw, H / ch), 4);
   if (!isFinite(k) || k <= 1.01) return;
   const dx = W / 2 - (r.left + r.width / 2), dy = H / 2 - (r.top + r.height / 2);
+  want = `translate(${dx}px, ${dy}px) scale(${k})`;
   best.style.setProperty("transform-origin", "50% 50%", "important");
-  best.style.setProperty("transform", `translate(${dx}px, ${dy}px) scale(${k})`, "important");
+  best.style.setProperty("transform", want, "important");
   filled = best;
+  watch.observe(best, { attributes: true, attributeFilter: ["style", "class"] });
 }
 browser.runtime.onMessage.addListener(m => {
   if (!m || m.type !== "fit") return undefined;
   fill = m.mode === "cover";
   applyFill();
+  // Full screen may still be settling (rotation, the player resizing): measure again after it.
+  if (fill) { setTimeout(() => { if (fill) applyFill(); }, 400); }
   return Promise.resolve({ filled: !!filled });
 });
-window.addEventListener("resize", () => { if (fill) setTimeout(applyFill, 300); });
+window.addEventListener("resize", () => { if (fill) schedule(300); });
+// A video changes size when the quality switches or the next one starts.
+document.addEventListener("resize", e => { if (fill && e.target instanceof HTMLVideoElement) schedule(100); }, true);
+document.addEventListener("loadedmetadata", () => { if (fill) schedule(100); }, true);
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) { fill = false; unfill(); } });
 
 // ---- background play ----------------------------------------------------------------------
@@ -134,4 +154,4 @@ try {
   }, navigator);
 } catch (e) {}
 
-document.addEventListener("play", e => { apply(e.target); if (fill) applyFill(); keepPlayingInBackground(); }, true);
+document.addEventListener("play", e => { apply(e.target); if (fill) schedule(100); keepPlayingInBackground(); }, true);

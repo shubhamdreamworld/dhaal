@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Dhaal core",
-  "version": "1.5",
+  "version": "1.6",
   "description": "Routes Dhaal's traffic through Tor when the VPN is on, controls video speed and page zoom, and reads a page for Dhaal AI when asked.",
   "browser_specific_settings": {
     "gecko": {
