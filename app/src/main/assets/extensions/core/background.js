@@ -57,6 +57,13 @@ async function readPage(m) {
   return fallback;
 }
 
+async function setFit(m) {
+  for (const t of await candidates(m.url)) {
+    try { await browser.tabs.sendMessage(t.id, { type: "fit", mode: m.mode }); return true; } catch (e) {}
+  }
+  return false;
+}
+
 async function setSpeed(m) {
   for (const t of await candidates(m.url)) {
     try { await browser.tabs.sendMessage(t.id, { type: "speed", rate: m.rate }); return true; } catch (e) {}
@@ -117,6 +124,7 @@ function connect() {
         applyZoom(m.host, f, m.url);
       }
     }
+    if (m.type === "fit") setFit(m);
     if (m.type === "speed") {
       setSpeed(m).then(ok => { try { port.postMessage({ type: "speed", id: m.id, ok }); } catch (e) {} });
     }

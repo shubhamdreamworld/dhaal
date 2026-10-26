@@ -8,6 +8,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -53,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +86,7 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
     var passThrough by remember(tab.id) { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
-    var hint by remember { mutableStateOf(!hints.getBoolean("videoGestures", false)) }
+    var hint by remember { mutableStateOf(!hints.getBoolean("videoGestures2", false)) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var position by remember { mutableDoubleStateOf(media.position()) }
     var scrubbing by remember { mutableStateOf<Float?>(null) }
@@ -95,6 +99,7 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
     // Give the screen its normal brightness back after the video.
     DisposableEffect(Unit) {
         onDispose {
+            tab.videoFill = false
             activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
         }
     }
@@ -102,6 +107,36 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
 
     Box(
         Modifier.fillMaxSize()
+            .pointerInput(locked) {
+                // Two fingers: spread to zoom the picture over the whole screen, pinch to fit it
+                // back (owner, 26 Oct 2026). Seen first (Initial pass) and eaten, so a two-finger
+                // touch never also skips, changes brightness or hides the controls.
+                if (locked) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var start = 0f
+                    var done = false
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = ev.changes.filter { it.pressed }
+                        if (down.isEmpty()) break
+                        if (down.size < 2) { start = 0f; continue }
+                        ev.changes.forEach { it.consume() }
+                        val d = (down[0].position - down[1].position).getDistance()
+                        if (start == 0f) { start = d; continue }
+                        if (done || start < 1f) continue
+                        val r = d / start
+                        if (r > 1.15f || r < 0.87f) {
+                            val fill = r > 1.15f
+                            done = true
+                            if (fill != tab.videoFill) {
+                                WebMedia.setFill(tab, fill)
+                                feedback = if (fill) "Zoomed to fill" else "Fit to screen"
+                            }
+                        }
+                    }
+                }
+            }
             .pointerInput(locked) {
                 detectTapGestures(
                     onTap = { visible = !visible },
@@ -213,8 +248,9 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
                 HintRow(Icons.Rounded.Replay10, "Double-tap left or right to skip 10 s")
                 HintRow(Icons.Rounded.Brightness6, "Swipe up/down on the left for brightness")
                 HintRow(Icons.Rounded.VolumeUp, "Swipe up/down on the right for volume")
+                HintRow(Icons.Rounded.ZoomOutMap, "Spread two fingers to fill the screen, pinch to fit")
                 HintRow(Icons.Rounded.TouchApp, "Tap ☝ to use the site's own buttons")
-                TextButton(onClick = { hint = false; hints.edit { putBoolean("videoGestures", true) } }) { Text("Got it") }
+                TextButton(onClick = { hint = false; hints.edit { putBoolean("videoGestures2", true) } }) { Text("Got it") }
             }
         }
     }

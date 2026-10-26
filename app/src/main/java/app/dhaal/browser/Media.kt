@@ -130,6 +130,12 @@ object WebMedia {
         return sendSpeed(tab)
     }
 
+    /** Zoom the full-screen video to cover the whole screen (edges cut), or back to fit. */
+    fun setFill(tab: Tab, fill: Boolean): Boolean {
+        tab.videoFill = fill
+        return CoreLink.tell(JSONObject().put("type", "fit").put("url", tab.url).put("mode", if (fill) "cover" else "contain"))
+    }
+
     private fun sendSpeed(tab: Tab): Boolean =
         CoreLink.tell(JSONObject().put("type", "speed").put("url", tab.url).put("rate", tab.speed))
 

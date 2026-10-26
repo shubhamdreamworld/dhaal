@@ -13,6 +13,49 @@ browser.runtime.onMessage.addListener(m => {
   return Promise.resolve({ media: els.length });
 });
 
+// ---- fill the screen ----------------------------------------------------------------------
+// Owner, 26 Oct 2026: "on streching 2 fingers outwards screen it should fit over full screen".
+// Spreading two fingers on a full-screen video zooms it until the picture covers the whole
+// screen (the edges are cut, as in the YouTube app); pinching puts the black bars back. Done
+// with a transform on the biggest video, so the site's own sizing of its player is left alone.
+let fill = false;
+let filled = null;
+function unfill() {
+  if (!filled) return;
+  filled.style.removeProperty("transform");
+  filled.style.removeProperty("transform-origin");
+  filled = null;
+}
+function applyFill() {
+  unfill();
+  if (!fill) return;
+  let best = null, area = 0;
+  document.querySelectorAll("video").forEach(v => {
+    const r = v.getBoundingClientRect();
+    if (v.videoWidth > 0 && r.width * r.height > area) { best = v; area = r.width * r.height; }
+  });
+  if (!best) return;
+  const r = best.getBoundingClientRect();
+  const W = window.innerWidth, H = window.innerHeight;
+  // The picture as drawn inside the element (letterboxed, object-fit: contain).
+  const va = best.videoWidth / best.videoHeight;
+  const cw = Math.min(r.width, r.height * va), ch = cw / va;
+  const k = Math.min(Math.max(W / cw, H / ch), 4);
+  if (!isFinite(k) || k <= 1.01) return;
+  const dx = W / 2 - (r.left + r.width / 2), dy = H / 2 - (r.top + r.height / 2);
+  best.style.setProperty("transform-origin", "50% 50%", "important");
+  best.style.setProperty("transform", `translate(${dx}px, ${dy}px) scale(${k})`, "important");
+  filled = best;
+}
+browser.runtime.onMessage.addListener(m => {
+  if (!m || m.type !== "fit") return undefined;
+  fill = m.mode === "cover";
+  applyFill();
+  return Promise.resolve({ filled: !!filled });
+});
+window.addEventListener("resize", () => { if (fill) setTimeout(applyFill, 300); });
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) { fill = false; unfill(); } });
+
 // ---- background play ----------------------------------------------------------------------
 // Owner, 23 Oct 2026: "in Brave browser we can … do same as implemented in Brave or more ways so
 // one blocked another can be used". Once something in this tab has played, the music keeps going
@@ -91,4 +134,4 @@ try {
   }, navigator);
 } catch (e) {}
 
-document.addEventListener("play", e => { apply(e.target); keepPlayingInBackground(); }, true);
+document.addEventListener("play", e => { apply(e.target); if (fill) applyFill(); keepPlayingInBackground(); }, true);

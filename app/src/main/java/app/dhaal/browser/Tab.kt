@@ -62,6 +62,8 @@ class Tab(
     var media by mutableStateOf<TabMedia?>(null)
     /** Playback speed chosen in the video controls (re-sent when the tab starts playing). */
     var speed by mutableStateOf(1.0)
+    /** The full-screen video zoomed to cover the screen (two-finger spread), until full screen ends. */
+    var videoFill by mutableStateOf(false)
     /** Page zoom set in this tab only (a private tab; null = the site's saved level, [Zoom]). */
     var zoom by mutableStateOf<Int?>(null)
     /** "Use as app": this site full screen with no browser bars, until you leave app mode. */
