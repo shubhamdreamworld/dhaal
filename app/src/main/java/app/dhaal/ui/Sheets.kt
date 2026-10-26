@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.LocalLibrary
@@ -105,7 +106,7 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Desktop, Icons.Rounded.DesktopWindows, if (tab.desktopMode) "Mobile site" else "Desktop site"),
             Triple(MenuAction.Bookmark, if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (bookmarked) "Bookmarked" else "Bookmark"),
             Triple(MenuAction.Share, Icons.Rounded.Share, "Share"),
-            Triple(MenuAction.UseAsApp, Icons.Rounded.InstallMobile, "Use as app"),
+            Triple(MenuAction.UseAsApp, Icons.Rounded.Fullscreen, "Full screen"),
             // Reader (app.dhaal.reader)
             Triple(MenuAction.ReaderView, Icons.Rounded.AutoStories, "Reader view"),
             Triple(MenuAction.Library, Icons.Rounded.LocalLibrary, "Library"),

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.NorthWest
@@ -106,7 +107,7 @@ enum class Command(val slash: String, val label: String, val icon: ImageVector, 
     Downloads("downloads", "Downloads", Icons.Rounded.Download),
     Share("share", "Share this page", Icons.Rounded.Share, needsPage = true),
     Desktop("desktop", "Desktop site", Icons.Rounded.DesktopWindows, needsPage = true),
-    UseAsApp("app", "Use as app", Icons.Rounded.InstallMobile, needsPage = true),
+    UseAsApp("full", "Full screen", Icons.Rounded.Fullscreen, needsPage = true),
     Settings("settings", "Settings", Icons.Rounded.Settings),
     ClearData("clear", "Clear browsing data", Icons.Rounded.DeleteSweep),
 }

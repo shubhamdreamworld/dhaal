@@ -293,7 +293,22 @@ fun BrowserScreen(
                 onBack = { tab.session.goBack() },
                 onExit = { appChrome.dismiss(); tab.appMode = false },
                 onMenu = { menu = true },
+                // Full screen for a screen share (owner, 26 Oct 2026: eShare): turn the page to
+                // landscape and back; leaving full screen gives the phone its own rotation again.
+                onRotate = {
+                    (context as? android.app.Activity)?.let { a ->
+                        a.requestedOrientation =
+                            if (a.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
+                },
             )
+            // Out of full screen, the phone rotates as it was set to.
+            androidx.compose.runtime.LaunchedEffect(tab.appMode) {
+                if (!tab.appMode) (context as? android.app.Activity)?.requestedOrientation =
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
             if (tab.fullscreen && tab.media != null && !inPip) {
                 VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })
             }

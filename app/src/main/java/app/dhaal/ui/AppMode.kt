@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,10 +94,10 @@ class AppModeChrome(private val density: Float) {
     }
 }
 
-/** The floating pill: Back · Exit app mode · Menu (48 dp targets). */
+/** The floating pill: Back · Rotate · Exit full screen · Menu (48 dp targets). */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun BoxScope.AppModePill(state: AppModeChrome, canGoBack: Boolean, onBack: () -> Unit, onExit: () -> Unit, onMenu: () -> Unit) {
+fun BoxScope.AppModePill(state: AppModeChrome, canGoBack: Boolean, onBack: () -> Unit, onExit: () -> Unit, onMenu: () -> Unit, onRotate: () -> Unit = {}) {
     LaunchedEffect(state.visible, state.pokes) {
         if (state.visible) { delay(if (state.hint) 4500 else 3000); state.dismiss() }
     }
@@ -130,16 +131,18 @@ fun BoxScope.AppModePill(state: AppModeChrome, canGoBack: Boolean, onBack: () ->
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 PillIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", enabled = canGoBack) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onBack() }
+                // Landscape for a TV or a screen share (eShare, Miracast): the whole page turns.
+                PillIcon(Icons.Rounded.ScreenRotation, "Rotate") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onRotate() }
                 Row(
                     Modifier.height(48.dp).clip(RoundedCornerShape(50)).background(Nova.Accent.copy(alpha = 0.22f))
                         .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onExit() }
                         .padding(horizontal = 16.dp)
-                        .semantics { contentDescription = "Exit app mode" },
+                        .semantics { contentDescription = "Exit full screen" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.CloseFullscreen, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Exit app", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Text("Exit", style = MaterialTheme.typography.labelLarge, color = Color.White)
                 }
                 PillIcon(Icons.Rounded.MoreVert, "Menu") { onMenu() }
             }
