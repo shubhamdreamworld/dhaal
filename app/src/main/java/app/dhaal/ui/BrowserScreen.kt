@@ -304,10 +304,18 @@ fun BrowserScreen(
                     }
                 },
             )
-            // Out of full screen, the phone rotates as it was set to.
-            androidx.compose.runtime.LaunchedEffect(tab.appMode) {
-                if (!tab.appMode) (context as? android.app.Activity)?.requestedOrientation =
-                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            // A wide video that goes full screen turns the phone to landscape by itself (as the
+            // YouTube app does; 26 Oct 2026, for eShare); a tall one stays upright. Out of full
+            // screen and out of app mode, the phone rotates as it was set to.
+            androidx.compose.runtime.LaunchedEffect(tab.appMode, tab.fullscreen, tab.media?.videoWidth, tab.media?.videoHeight) {
+                val a = context as? android.app.Activity ?: return@LaunchedEffect
+                val m = tab.media
+                when {
+                    tab.fullscreen && (m == null || m.videoWidth == 0L || m.videoWidth >= m.videoHeight) ->
+                        a.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    tab.fullscreen -> Unit // a tall video: leave it upright
+                    !tab.appMode -> a.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
             }
             if (tab.fullscreen && tab.media != null && !inPip) {
                 VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })

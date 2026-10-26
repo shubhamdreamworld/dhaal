@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -187,6 +188,16 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { passThrough = true }) { Icon(Icons.Rounded.TouchApp, "Use the page's own controls", tint = Color.White) }
                     IconButton(onClick = { locked = true }) { Icon(Icons.Rounded.LockOpen, "Lock controls", tint = Color.White) }
+                    // Turn the video the other way (a portrait clip, or back from landscape).
+                    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                    IconButton(onClick = {
+                        activity?.let { a ->
+                            a.requestedOrientation =
+                                if (a.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }
+                    }) { Icon(Icons.Rounded.ScreenRotation, "Rotate", tint = Color.White) }
                     IconButton(onClick = onPip) { Icon(Icons.Rounded.PictureInPictureAlt, "Picture in picture", tint = Color.White) }
                     IconButton(onClick = { tab.session.exitFullScreen() }) { Icon(Icons.Rounded.FullscreenExit, "Exit full screen", tint = Color.White) }
                 }
