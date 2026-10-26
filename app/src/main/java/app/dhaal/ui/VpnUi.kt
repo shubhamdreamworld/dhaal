@@ -99,7 +99,10 @@ fun VpnSheet(vpn: Vpn, onCheckIp: (String) -> Unit, onMessage: (String) -> Unit,
             )
             Text(
                 when {
-                    on -> "${vpn.countryInfo.flag} Exit: ${vpn.countryInfo.name} · via ${vpn.route.label}"
+                    on -> "${vpn.countryInfo.flag} Exit: ${vpn.countryInfo.name} · via ${vpn.route.label}" +
+                        // Speed hints where the choice is what slows it down (26 Oct 2026).
+                        (if (vpn.country.isNotEmpty()) "\nOne country only is slower: pick ⚡ Fastest for speed." else "") +
+                        (if (vpn.route == app.dhaal.browser.TorRoute.Snowflake) "\nThis network blocks normal Tor, so Snowflake is used: it is slow." else "")
                     connecting -> vpn.message
                     else -> "Free, built in, nothing to set up."
                 },

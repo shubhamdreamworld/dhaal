@@ -211,7 +211,7 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
             withContext(Dispatchers.IO) {
                 torLog.delete()
                 TorService.getTorrc(context).writeText(
-                    (lines + exitLines() + "Log notice file ${torLog.absolutePath}").joinToString("\n", postfix = "\n"),
+                    (lines + speedLines() + exitLines() + "Log notice file ${torLog.absolutePath}").joinToString("\n", postfix = "\n"),
                 )
             }
             if (!enabled) return@launch
@@ -220,6 +220,26 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
             watch()
         }
     }
+
+    /**
+     * Speed (owner, 26 Oct 2026: "tune Tor only"). Same three hops and the same privacy, less
+     * waiting:
+     * - Conflux: a stream may run over two circuits at once and move to the faster one
+     *   (Tor 0.4.8+; explicit, in case a consensus parameter leaves it off).
+     * - More circuits built ahead, so a new site rarely waits for one.
+     * - A circuit that works is kept 15 minutes instead of 10, so fewer pages stall while a new
+     *   one is built (sites are still separated from each other by their own connections).
+     * - IPv6 to relays where the network has it (often less congested on mobile networks).
+     * - A keepalive so a link the network drops quietly is noticed in 1 minute, not 5.
+     */
+    private fun speedLines(): List<String> = listOf(
+        "ConfluxEnabled 1",
+        "MaxClientCircuitsPending 48",
+        "MaxCircuitDirtiness 900",
+        "ClientUseIPv6 1",
+        "ClientPreferIPv6ORPort auto",
+        "KeepalivePeriod 60",
+    )
 
     /** torrc lines for a route; starts the matching pluggable transport. */
     private fun routeConfig(r: TorRoute): List<String> {
