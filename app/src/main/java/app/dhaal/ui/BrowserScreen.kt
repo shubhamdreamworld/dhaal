@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -232,6 +233,33 @@ fun BrowserScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+            // While the VPN connects every request waits (kill switch), so a tap on a link seemed
+            // to do nothing for 5-10 s (owner, 26 Oct 2026: "there should be some effect so we
+            // know it's working"). Say so over the page, with the progress, until it is ready.
+            if (vm.vpn.status == app.dhaal.browser.VpnStatus.Connecting && !tab.isNewTab) {
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp).clickable { vpnSheet = true },
+                ) {
+                    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        androidx.compose.material3.Text(
+                            "Private VPN is connecting · pages open when it's ready",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        androidx.compose.material3.Text(
+                            vm.vpn.message.ifBlank { "Connecting…" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { (vm.vpn.progress / 100f).coerceIn(0.02f, 1f) },
+                            modifier = Modifier.padding(top = 6.dp).fillMaxWidth(),
+                        )
+                    }
+                }
+            }
             if (tab.isNewTab) {
                 val barDp = with(density) { bar.maxPx.toDp() }
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

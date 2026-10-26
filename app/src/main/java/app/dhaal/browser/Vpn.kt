@@ -147,7 +147,23 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
         status = VpnStatus.Connecting
         message = "Connecting…"
         progress = 0
-        startTor(route)
+        // The route that worked is remembered per kind of network (25 Oct 2026: a phone that
+        // once needed Snowflake on campus Wi-Fi kept using that slowest route on mobile data,
+        // where a direct connection is many times faster). A different network starts again
+        // from Direct, the fastest; Smart connect falls back from there as before.
+        startTor(if (sp.getString("routeNet", null) == networkKind()) route else TorRoute.Direct)
+    }
+
+    /** "wifi", "cellular" or "other": which kind of network carries the phone's traffic now. */
+    private fun networkKind(): String {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return "other"
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "other"
+        return when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "other"
+        }
     }
 
     fun disconnect() {
@@ -267,8 +283,9 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
                     setProxy(JSONObject().put("type", "socks").put("port", SOCKS_PORT))
                     status = VpnStatus.On
                     message = ""
-                    save() // remember the route that worked
-                    Log.i("Vpn", "connected via ${route.name}")
+                    save() // remember the route that worked, and on which kind of network
+                    sp.edit { putString("routeNet", networkKind()) }
+                    Log.i("Vpn", "connected via ${route.name} on ${networkKind()}")
                     return@launch
                 }
                 message = "Connecting… $p%" + if (route != TorRoute.Direct) " · ${route.label}" else ""

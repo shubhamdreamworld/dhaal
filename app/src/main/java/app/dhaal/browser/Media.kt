@@ -47,9 +47,12 @@ class TabMedia(val session: GeckoMediaSession) {
     }
 
     fun setPosition(pos: Double, duration: Double, playbackRate: Double) {
-        positionSec = pos
-        durationSec = duration
-        rate = playbackRate
+        // Pages report odd values (a rate of 0 while buffering or paused, NaN or infinite
+        // times on live streams). Media3 refuses a speed <= 0 with an exception that crashed
+        // Dhaal (seen on the Motorola, 25 Oct 2026), so keep only sane numbers.
+        positionSec = pos.takeIf { it.isFinite() && it >= 0 } ?: 0.0
+        durationSec = duration.takeIf { it.isFinite() && it > 0 } ?: 0.0
+        rate = playbackRate.takeIf { it.isFinite() && it > 0 } ?: 1.0
         positionAt = SystemClock.elapsedRealtime()
     }
 
@@ -193,7 +196,7 @@ class WebPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
             .setPlaybackState(STATE_READY)
             .setPlayWhenReady(m.playing, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setContentPositionMs { (m.position() * 1000).toLong() }
-            .setPlaybackParameters(PlaybackParameters(m.rate.toFloat()))
+            .setPlaybackParameters(PlaybackParameters(m.rate.toFloat().takeIf { it.isFinite() && it > 0f } ?: 1f))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
