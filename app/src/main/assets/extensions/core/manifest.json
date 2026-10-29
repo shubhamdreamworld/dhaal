@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Dhaal core",
-  "version": "1.6",
-  "description": "Routes Dhaal's traffic through Tor when the VPN is on, controls video speed and page zoom, and reads a page for Dhaal AI when asked.",
+  "version": "1.7",
+  "description": "Routes Dhaal's traffic through Tor when the VPN is on, controls video speed and page zoom, finds the videos and music a page plays (for Save video / audio), and reads a page for Dhaal AI when asked.",
   "browser_specific_settings": {
     "gecko": {
       "id": "core@dhaal.app"
@@ -13,6 +13,7 @@
     "privacy",
     "<all_urls>",
     "storage",
+    "webRequest",
     "nativeMessaging",
     "geckoViewAddons"
   ],
