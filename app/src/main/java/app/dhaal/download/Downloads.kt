@@ -143,11 +143,19 @@ object Downloads {
 
     // ---- starting, stopping --------------------------------------------------------------
 
+    private var lastId = 0L
+
+    /** Unique even for two downloads started in the same millisecond (the list is keyed by it). */
+    private fun newId(): Long {
+        lastId = maxOf(System.currentTimeMillis(), lastId + 1, (jobs.maxOfOrNull { it.id } ?: 0) + 1)
+        return lastId
+    }
+
     fun start(r: SaveRequest): SaveJob {
         val ext = if (r.kind == MediaKind.File) {
             if (r.audioOnly && !MediaTypes.isAudio(r.url, r.mime)) "m4a" else MediaTypes.extFor(r.url, r.mime)
         } else if (r.audioOnly) "m4a" else "mp4"
-        val job = SaveJob(System.currentTimeMillis(), r, r.fileName ?: MediaTypes.fileName(r.title, r.url, ext, r.audioOnly), System.currentTimeMillis())
+        val job = SaveJob(newId(), r, r.fileName ?: MediaTypes.fileName(r.title, r.url, ext, r.audioOnly), System.currentTimeMillis())
         jobs.add(0, job)
         launch(job) { run(job, r) }
         return job
@@ -155,7 +163,7 @@ object Downloads {
 
     /** An ordinary file the page started (a download link) while the VPN is on: Gecko already fetched it through Tor. */
     fun startResponse(body: InputStream, name: String, mime: String?, total: Long, private: Boolean): SaveJob {
-        val job = SaveJob(System.currentTimeMillis(), null, name, System.currentTimeMillis())
+        val job = SaveJob(newId(), null, name, System.currentTimeMillis())
         job.total = total.coerceAtLeast(0)
         jobs.add(0, job)
         launch(job) {
