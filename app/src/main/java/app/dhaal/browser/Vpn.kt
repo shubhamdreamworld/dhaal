@@ -154,16 +154,27 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
         startTor(if (sp.getString("routeNet", null) == networkKind()) route else TorRoute.Direct)
     }
 
-    /** "wifi", "cellular" or "other": which kind of network carries the phone's traffic now. */
+    /**
+     * Which network carries the phone's traffic now: its kind, and for Wi-Fi and Ethernet which
+     * one, told apart by its router and DNS addresses (no location permission needed, unlike the
+     * Wi-Fi name). Speed (owner, 29 Oct 2026: "speed over VPN reduced too much"): with only
+     * "wifi", a bridge that one blocked Wi-Fi (campus, office) once needed was then used on every
+     * Wi-Fi, home included, where a direct connection is many times faster. Only a hash is kept.
+     */
     private fun networkKind(): String {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return "other"
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "other"
-        return when {
+        val net = cm.activeNetwork
+        val caps = cm.getNetworkCapabilities(net) ?: return "other"
+        val kind = when {
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
-            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> return "cellular"
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
-            else -> "other"
+            else -> return "other"
         }
+        val lp = runCatching { cm.getLinkProperties(net) }.getOrNull() ?: return kind
+        val gateways = lp.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway?.hostAddress }.sorted()
+        val dns = lp.dnsServers.mapNotNull { it.hostAddress }.sorted()
+        return kind + ":" + (gateways + dns + listOfNotNull(lp.domains)).joinToString(",").hashCode().toUInt().toString(16)
     }
 
     fun disconnect() {
