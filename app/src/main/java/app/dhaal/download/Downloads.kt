@@ -384,7 +384,12 @@ object Downloads {
         job.progress = -1f
         if (plan == null) {
             val (file, ext) = fallback ?: throw SaveException(
-                if (video) "This phone can't put this video's picture and sound together." else "This phone can't take the sound out of this video.",
+                when {
+                    video -> "This phone can't put this video's picture and sound together."
+                    // A silent clip (test-videos.co.uk's, 29 Oct 2026) is not the phone's fault.
+                    !Remux.hasAudio(inputs) -> "This video has no sound to save."
+                    else -> "This phone can't take the sound out of this video."
+                },
             )
             job.name = MediaTypes.fileName(r.title, r.url, ext, r.audioOnly)
             val target = StoreTarget.create(app, job.name, MediaTypes.mimeFor(ext))

@@ -121,9 +121,11 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
         page = runCatching { MediaFinder.find(tab, ask.src) }.getOrElse { PageMedia(emptyList(), false, false, false, false) }
     }
     fun save(m: FoundMedia, audioOnly: Boolean, quality: String? = null) {
+        // A link with no name of its own keeps the file's name, not the page's (every file of a
+        // page would otherwise be called after it).
         vm.saveMedia(
             SaveRequest(
-                m.kind, m.url, audioOnly, m.title.ifBlank { tab.title }, tab.url.takeIf { it.startsWith("http") }, tab.private,
+                m.kind, m.url, audioOnly, m.title, tab.url.takeIf { it.startsWith("http") }, tab.private,
                 mime = m.mime, quality = quality,
             ),
         )

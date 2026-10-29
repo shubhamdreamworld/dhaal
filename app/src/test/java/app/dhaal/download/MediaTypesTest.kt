@@ -57,6 +57,17 @@ class MediaTypesTest {
         assertFalse(MediaTypes.fileName("bad\u0000name?*", "https://x/", "mp4").contains(Regex("[\\u0000?*]")))
     }
 
+    @Test fun linkWordsThatSayNothingAreNotNames() {
+        assertEquals("", MediaTypes.linkTitle("Download"))
+        assertEquals("", MediaTypes.linkTitle("  Click here  "))
+        assertEquals("", MediaTypes.linkTitle("Download now!"))
+        assertEquals("", MediaTypes.linkTitle("10 MB"))
+        assertEquals("", MediaTypes.linkTitle("1080p"))
+        assertEquals("", MediaTypes.linkTitle("MP4"))
+        assertEquals("Evening raga", MediaTypes.linkTitle("Evening raga"))
+        assertEquals("Download the evening raga", MediaTypes.linkTitle("Download the evening raga"))
+    }
+
     @Test fun youtube() {
         assertTrue(MediaTypes.isYoutube("https://m.youtube.com/watch?v=abc"))
         assertTrue(MediaTypes.isYoutube("https://rr3---sn-abc.googlevideo.com/videoplayback?x"))

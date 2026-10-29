@@ -74,6 +74,19 @@ object Remux {
         }
     }
 
+    /** Any of [inputs] has a sound track (a silent clip has none: "Audio only" then says so). */
+    fun hasAudio(inputs: List<File>): Boolean = inputs.any { f ->
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(f.path)
+            (0 until ex.trackCount).any { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+        } catch (e: Exception) {
+            true // unreadable: not known to be silent
+        } finally {
+            ex.release()
+        }
+    }
+
     /**
      * Copies the planned samples, interleaved by time, into [fd] (or [raw] for a [RAW] plan).
      * [progress] gets 0..1; [active] false stops it (the download was cancelled).

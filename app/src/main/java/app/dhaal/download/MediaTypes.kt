@@ -157,6 +157,21 @@ object MediaTypes {
         return "$base.$ext"
     }
 
+    private val genericLink = Regex(
+        """(?i)(click|tap)?\s*(here|download|download now|download file|download video|download audio|link|get|save|open|play|watch|view|listen|file|video|audio|mp4|mp3|webm|hd|sd|direct link|mirror)\s*(here|now|link)?\s*[!.:»>→]*""",
+    )
+    private val sizeOnly = Regex("""(?i)[\d.,\s]*(b|kb|mb|gb|p|k)?\s*""")
+
+    /**
+     * A link's own words as the saved file's name, or "" when they say nothing about the file
+     * ("Download", "Click here", "10 MB"): the file's own name is used then. Found 29 Oct 2026 on
+     * test-videos.co.uk, where every link said "Download" and every file was saved as Download.mp4.
+     */
+    fun linkTitle(text: String): String {
+        val t = text.replace(Regex("\\s+"), " ").trim()
+        return if (t.length < 3 || genericLink.matches(t) || sizeOnly.matches(t)) "" else t
+    }
+
     /** "34 MB", "820 KB", "1.2 GB". */
     fun size(bytes: Long): String = when {
         bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())

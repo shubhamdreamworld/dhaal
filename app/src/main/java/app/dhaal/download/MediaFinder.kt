@@ -65,6 +65,10 @@ object MediaFinder {
         }
 
         val pageTitle = tab.media?.title?.takeIf { it.isNotBlank() } ?: tab.title
+        // Words shared by links to different files ("1080p" on every row) don't tell them apart:
+        // those files keep their own names.
+        val shared = raws.filter { it.link }.groupBy { MediaTypes.linkTitle(it.text).lowercase() }
+            .filter { (k, v) -> k.isNotEmpty() && v.map { strip(it.url) }.distinct().size > 1 }.keys
         // One entry per address, with what every source knew about it.
         val byUrl = LinkedHashMap<String, FoundMedia>()
         val linkOnly = HashSet<String>()
@@ -73,7 +77,7 @@ object MediaFinder {
             val kind = MediaTypes.kindOf(r.url, r.mime) ?: continue
             val key = strip(r.url)
             val old = byUrl[key]
-            val title = if (r.link) r.text.ifBlank { "" } else pageTitle
+            val title = if (r.link) MediaTypes.linkTitle(r.text).takeIf { it.lowercase() !in shared }.orEmpty() else pageTitle
             val f = FoundMedia(
                 url = r.url, kind = kind, audio = MediaTypes.isAudio(r.url, r.mime) || r.audioEl || old?.audio == true,
                 mime = r.mime ?: old?.mime, size = maxOf(r.size, old?.size ?: 0), width = maxOf(r.w, old?.width ?: 0), height = maxOf(r.h, old?.height ?: 0),
