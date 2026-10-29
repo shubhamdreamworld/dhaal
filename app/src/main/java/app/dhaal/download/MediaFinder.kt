@@ -1,0 +1,148 @@
+package app.dhaal.download
+
+import app.dhaal.browser.CoreLink
+import app.dhaal.browser.Tab
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** What "Save video / audio" found on a page. */
+data class PageMedia(
+    val items: List<FoundMedia>,
+    /** A player on the page uses DRM (Encrypted Media Extensions). */
+    val protected: Boolean,
+    /** A player plays a blob: (Media Source) and no playlist of it was seen yet. */
+    val hiddenPlayer: Boolean,
+    val youtube: Boolean,
+    /** The core extension answered (false = Dhaal is still starting, or the page is Dhaal's own). */
+    val answered: Boolean,
+)
+
+/**
+ * Asks the core extension what the tab's page plays or links to (background.js → scan.js),
+ * then reads each stream's playlist (a few KB, through [Net]) to learn its picture sizes,
+ * whether it is protected or live, and which playlists are only parts of another.
+ */
+object MediaFinder {
+    private const val MAX_STREAMS = 6
+
+    private class Raw(
+        val url: String, val mime: String?, val size: Long, val w: Int, val h: Int, val dur: Double,
+        val text: String, val drm: Boolean, val playing: Boolean, val link: Boolean, val audioEl: Boolean = false,
+    )
+
+    private fun strip(u: String) = u.substringBefore('#')
+
+    suspend fun find(tab: Tab, extraSrc: String? = null): PageMedia {
+        val answer = CoreLink.ask(JSONObject().put("type", "media?").put("url", tab.url), 6000)
+        val youtube = MediaTypes.isYoutube(tab.url)
+        val raws = ArrayList<Raw>()
+        var drm = false
+        var blob = false
+        extraSrc?.takeIf { it.startsWith("http") }?.let { raws += Raw(it, null, 0, 0, 0, 0.0, "", false, true, false) }
+        val frames = answer?.optJSONArray("frames") ?: JSONArray()
+        for (i in 0 until frames.length()) {
+            val items = frames.optJSONObject(i)?.optJSONArray("items") ?: continue
+            for (k in 0 until items.length()) {
+                val o = items.optJSONObject(k) ?: continue
+                if (o.optBoolean("drm")) drm = true
+                if (o.optBoolean("blob")) { blob = true; continue }
+                val url = o.optString("url")
+                if (url.isEmpty()) continue
+                raws += Raw(
+                    url, o.optString("mime").ifEmpty { null }, 0, o.optInt("w"), o.optInt("h"), o.optDouble("dur", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    o.optString("text"), o.optBoolean("drm"), o.optBoolean("playing"), o.optString("kind") == "link", o.optString("kind") == "audio",
+                )
+            }
+        }
+        val net = answer?.optJSONArray("net") ?: JSONArray()
+        for (i in 0 until net.length()) {
+            val o = net.optJSONObject(i) ?: continue
+            raws += Raw(o.optString("url"), o.optString("mime").ifEmpty { null }, o.optLong("size"), 0, 0, 0.0, "", false, false, false)
+        }
+
+        val pageTitle = tab.media?.title?.takeIf { it.isNotBlank() } ?: tab.title
+        // One entry per address, with what every source knew about it.
+        val byUrl = LinkedHashMap<String, FoundMedia>()
+        val linkOnly = HashSet<String>()
+        for (r in raws) {
+            if (youtube && MediaTypes.isYoutube(r.url)) continue
+            val kind = MediaTypes.kindOf(r.url, r.mime) ?: continue
+            val key = strip(r.url)
+            val old = byUrl[key]
+            val title = if (r.link) r.text.ifBlank { "" } else pageTitle
+            val f = FoundMedia(
+                url = r.url, kind = kind, audio = MediaTypes.isAudio(r.url, r.mime) || r.audioEl || old?.audio == true,
+                mime = r.mime ?: old?.mime, size = maxOf(r.size, old?.size ?: 0), width = maxOf(r.w, old?.width ?: 0), height = maxOf(r.h, old?.height ?: 0),
+                durationSec = maxOf(r.dur, old?.durationSec ?: 0.0), title = old?.title?.takeIf { it.isNotBlank() } ?: title,
+                protected = r.drm || old?.protected == true,
+            )
+            byUrl[key] = f
+            if (r.link && old == null) linkOnly += key else if (!r.link) linkOnly -= key
+        }
+
+        // Streams: read the playlists to learn what they are.
+        // A master playlist doesn't say how long it is; the player does (for the size estimate).
+        val playing = maxOf(tab.media?.durationSec ?: 0.0, raws.maxOfOrNull { it.dur } ?: 0.0)
+        val streams = byUrl.values.filter { it.kind != MediaKind.File }.take(MAX_STREAMS)
+            .map { if (it.durationSec > 0 || strip(it.url) in linkOnly) it else it.copy(durationSec = playing) }
+        val origin = Origin(tab.url, tab.private)
+        val parts = HashSet<String>() // media playlists that a master already covers
+        val read = coroutineScope {
+            streams.map { s -> async { s to withTimeoutOrNull(15_000) { runCatching { describe(s, origin, parts) }.getOrNull() } } }.awaitAll()
+        }
+        for ((s, d) in read) byUrl[strip(s.url)] = d ?: s
+        parts.forEach { byUrl.remove(strip(it)) }
+        byUrl.keys.removeAll { k -> k !in linkOnly && byUrl[k]?.kind != MediaKind.File && read.none { strip(it.first.url) == k } }
+
+        val items = byUrl.values.sortedWith(
+            compareBy<FoundMedia> { strip(it.url) in linkOnly } // what plays first, links after
+                .thenBy { it.audio }
+                .thenByDescending { it.kind != MediaKind.File }
+                .thenByDescending { it.size },
+        )
+        val streamFound = items.any { it.kind != MediaKind.File }
+        return PageMedia(items, drm, blob && !streamFound, youtube, answer != null && answer.optBoolean("found"))
+    }
+
+    /** Reads a stream's playlist: its qualities, protected, live; master playlists name their parts in [parts]. */
+    private suspend fun describe(s: FoundMedia, origin: Origin, parts: MutableSet<String>): FoundMedia {
+        val (text, base) = Net.text(s.url, origin, max = 4 shl 20)
+        return when (s.kind) {
+            MediaKind.Hls -> when (val p = Hls.parse(text, base)) {
+                is HlsMaster -> {
+                    synchronized(parts) { p.variants.forEach { parts += it.url }; p.audios.forEach { parts += it.url } }
+                    val videos = Downloads.preferredHls(p)
+                    val audioOnly = videos.isEmpty()
+                    s.copy(
+                        audio = audioOnly, protected = s.protected || p.protected,
+                        width = videos.firstOrNull()?.width ?: 0, height = videos.firstOrNull()?.height ?: 0,
+                        qualities = videos.distinctBy { it.height }.map { Quality(it.url, it.height, it.bandwidth, (it.bandwidth / 8 * s.durationSec).toLong()) },
+                    )
+                }
+                is HlsMedia -> s.copy(
+                    protected = s.protected || p.protected, live = !p.ended, durationSec = p.durationSec.takeIf { it > 0 } ?: s.durationSec,
+                )
+                null -> s
+            }
+            MediaKind.Dash -> {
+                val m = Dash.parse(text, base) ?: return s
+                val videos = Downloads.preferredDash(m)
+                val dur = m.durationSec.takeIf { it > 0 } ?: s.durationSec
+                val audioBits = Downloads.preferredAudio(m, videos.firstOrNull())?.bandwidth ?: 0
+                s.copy(
+                    audio = videos.isEmpty(), protected = s.protected || m.protected, live = m.live, durationSec = dur,
+                    width = videos.firstOrNull()?.width ?: 0, height = videos.firstOrNull()?.height ?: 0,
+                    qualities = videos.distinctBy { it.height }.map { Quality(it.id, it.height, it.bandwidth, ((it.bandwidth + audioBits) / 8 * dur).toLong()) },
+                )
+            }
+            MediaKind.File -> s
+        }
+    }
+}
+
+/** "Save video / audio" asked for, from the menu, the badge, the video controls or a long-pressed video ([src]). */
+data class SaveMediaAsk(val src: String? = null)

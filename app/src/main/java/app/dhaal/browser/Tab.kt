@@ -62,6 +62,8 @@ class Tab(
     var media by mutableStateOf<TabMedia?>(null)
     /** Playback speed chosen in the video controls (re-sent when the tab starts playing). */
     var speed by mutableStateOf(1.0)
+    /** Videos and music the core extension saw this page load (the toolbar's download badge). */
+    var mediaFound by mutableStateOf(0)
     /** The full-screen video zoomed to cover the screen (two-finger spread), until full screen ends. */
     var videoFill by mutableStateOf(false)
     /** Page zoom set in this tab only (a private tab; null = the site's saved level, [Zoom]). */

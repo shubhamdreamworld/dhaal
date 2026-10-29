@@ -21,6 +21,11 @@ import app.dhaal.data.BookmarkEntity
 import app.dhaal.data.BrowserDb
 import app.dhaal.data.HistoryEntity
 import app.dhaal.data.TabEntity
+import app.dhaal.download.Downloads
+import app.dhaal.download.MediaKind
+import app.dhaal.download.SaveMediaAsk
+import app.dhaal.download.SaveRequest
+import app.dhaal.download.StoreTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -221,6 +226,46 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     init { app.registerComponentCallbacks(memoryCallbacks) }
 
+    // ---- saving videos and music (owner, 29 Oct 2026) ------------------------------------
+
+    /** "Save video / audio" is open for the selected tab (with a long-pressed video's address, if any). */
+    var saveMediaAsk by mutableStateOf<SaveMediaAsk?>(null)
+
+    init {
+        Downloads.init(dhaal)
+        // The core extension saw media on a page: the toolbar shows the download badge.
+        CoreLink.on("media+") { m ->
+            val url = m.optString("url").substringBefore('#')
+            tabs.firstOrNull { it.url.substringBefore('#') == url }?.mediaFound = m.optInt("count")
+        }
+    }
+
+    /** Starts saving, after asking (once) to show its progress and, on Android 8–9, for storage. */
+    fun saveMedia(r: SaveRequest) = withSavePermissions {
+        Downloads.start(r)
+        events.tryEmit(BrowserEvent.Message("Saving to Downloads/${StoreTarget.FOLDER}"))
+    }
+
+    private fun withSavePermissions(go: () -> Unit) {
+        val app = getApplication<Application>()
+        fun granted(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(app, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val hints = app.getSharedPreferences("hints", android.content.Context.MODE_PRIVATE)
+        val need = buildList {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !hints.getBoolean("askedNotify", false) && !granted(android.Manifest.permission.POST_NOTIFICATIONS)) {
+                add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (StoreTarget.needsPermission && !granted(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)) add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (need.isEmpty()) { go(); return }
+        hints.edit().putBoolean("askedNotify", true).apply()
+        events.tryEmit(BrowserEvent.AndroidPermissions(need.toTypedArray()) { _ ->
+            // The notification is optional; the folder on Android 8–9 is not.
+            if (StoreTarget.needsPermission && !granted(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                events.tryEmit(BrowserEvent.Message("Dhaal needs the storage permission to save into Downloads"))
+            } else go()
+        })
+    }
+
     private fun selectedSession() = selected!!.session
 
     fun closeTab(id: Long) {
@@ -384,6 +429,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 tab.lastScrollY = 0
                 tab.pageStarts++
                 tab.progress = 0.05f
+                tab.mediaFound = 0
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
@@ -485,7 +531,20 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                download(response.uri, response.headers["Content-Disposition"], response.headers["Content-Type"], tab.private)
+                fun h(name: String) = response.headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+                // VPN on: Android's download manager would fetch the file again outside Tor. The
+                // engine has already fetched it through Tor, so its answer is saved as it is.
+                val body = response.body
+                if (vpn.enabled && body != null) {
+                    val mime = h("Content-Type")
+                    val name = URLUtil.guessFileName(response.uri, h("Content-Disposition"), mime)
+                    withSavePermissions {
+                        Downloads.startResponse(body, name, mime, h("Content-Length")?.toLongOrNull() ?: 0, tab.private)
+                        events.tryEmit(BrowserEvent.Message("Downloading $name"))
+                    }
+                    return
+                }
+                download(response.uri, h("Content-Disposition"), h("Content-Type"), tab.private)
             }
 
             override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
@@ -557,6 +616,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun download(url: String, disposition: String?, mime: String?, private: Boolean) {
         val app = getApplication<Application>()
+        // VPN on: Android's download manager can't use Tor, so Dhaal fetches it itself through Tor.
+        if (vpn.enabled) {
+            val name = URLUtil.guessFileName(url, disposition, mime)
+            withSavePermissions {
+                Downloads.start(SaveRequest(MediaKind.File, url, false, name.substringBeforeLast('.'), selected?.url, private, mime, fileName = name))
+                events.tryEmit(BrowserEvent.Message("Downloading $name"))
+            }
+            return
+        }
         runCatching {
             val name = URLUtil.guessFileName(url, disposition, mime)
             val request = DownloadManager.Request(Uri.parse(url))

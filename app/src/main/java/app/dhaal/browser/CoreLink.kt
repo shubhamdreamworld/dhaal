@@ -39,10 +39,19 @@ object CoreLink {
         if (port === p) port = null
     }
 
+    /** News the background script sends by itself (no request id), by type, e.g. "media+". */
+    private val listeners = ConcurrentHashMap<String, (JSONObject) -> Unit>()
+
+    fun on(type: String, block: (JSONObject) -> Unit) { listeners[type] = block }
+
     /** An answer from the background script; true when it was one of ours. */
     fun onMessage(message: Any?): Boolean {
         val m = message as? JSONObject ?: return false
-        if (!m.has("id")) return false
+        if (!m.has("id")) {
+            val l = listeners[m.optString("type")] ?: return false
+            runCatching { l(m) }
+            return true
+        }
         pending.remove(m.optInt("id"))?.complete(m) ?: return false
         return true
     }
