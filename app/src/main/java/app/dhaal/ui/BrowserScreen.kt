@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -207,11 +209,20 @@ fun BrowserScreen(
         Box(
             Modifier.fillMaxSize().then(
                 when {
-                    noChrome -> Modifier
+                    // Full screen hides the bars (no padding then); a bar that stays on screen
+                    // anyway keeps the page's own buttons out from under it.
+                    noChrome -> Modifier.windowInsetsPadding(WindowInsets.tappableElement)
                     // Bottom bar: the page runs under the gesture handle once the bar slides away;
-                    // only 3-button navigation keeps its own strip.
-                    bottomBar -> Modifier.statusBarsPadding().windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom))
-                    else -> Modifier.statusBarsPadding().navigationBarsPadding()
+                    // only 3-button navigation keeps its own strip — below the page, or beside it
+                    // when the phone is turned, where it sat over the page's right edge and the
+                    // video's full-screen button couldn't be touched (owner, 29 Oct 2026: "its
+                    // navigation bar stops the right side down side full screen button from
+                    // being touched"). The camera cut-out's side is kept clear too.
+                    bottomBar -> Modifier.statusBarsPadding().windowInsetsPadding(
+                        WindowInsets.tappableElement.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                            .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                    )
+                    else -> Modifier.statusBarsPadding().navigationBarsPadding().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 },
             ).clipToBounds(),
         ) {

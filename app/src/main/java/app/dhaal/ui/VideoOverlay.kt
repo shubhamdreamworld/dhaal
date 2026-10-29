@@ -22,6 +22,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Brightness6
@@ -185,7 +190,7 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit, onSav
         }
 
         if (locked) {
-            AnimatedVisibility(visible, Modifier.align(Alignment.CenterStart).padding(24.dp), enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(visible, Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp), enter = fadeIn(), exit = fadeOut()) {
                 IconButton(onClick = { locked = false; visible = true }, Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))) {
                     Icon(Icons.Rounded.Lock, "Unlock controls", tint = Color.White)
                 }
@@ -195,7 +200,7 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit, onSav
 
         // Save this video, or only its sound (owner, 29 Oct 2026). Top corner: the bottom row is
         // already full on an upright phone.
-        AnimatedVisibility(visible, Modifier.align(Alignment.TopEnd).padding(16.dp), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible, Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), enter = fadeIn(), exit = fadeOut()) {
             IconButton(onClick = onSave, Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))) {
                 Icon(Icons.Rounded.Download, "Save video or audio", tint = Color.White)
             }
@@ -203,7 +208,9 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit, onSav
 
         AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             Column(
-                Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))).padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+                    // Clear of a navigation bar or the camera cut-out on any side (owner, 29 Oct 2026).
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 if (media.durationSec > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
