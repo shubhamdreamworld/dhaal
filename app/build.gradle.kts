@@ -103,4 +103,6 @@ dependencies {
     implementation(libs.mlkit.genai.prompt)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
+    // Unit tests for the pure logic (playlists, file names): ./gradlew :app:testDebugUnitTest
+    testImplementation(libs.junit)
 }
