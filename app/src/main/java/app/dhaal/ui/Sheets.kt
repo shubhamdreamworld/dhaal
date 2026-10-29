@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,7 +89,7 @@ import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
 import java.util.Date
 
-enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, Settings, /* Reader: */ ReaderView, Library }
+enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, SaveMedia, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, Settings, /* Reader: */ ReaderView, Library }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +102,8 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Bookmarks, Icons.Rounded.Bookmarks, "Bookmarks"),
             Triple(MenuAction.History, Icons.Rounded.History, "History"),
             Triple(MenuAction.Downloads, Icons.Rounded.Download, "Downloads"),
+            // Owner, 29 Oct 2026: save the page's videos and music.
+            Triple(MenuAction.SaveMedia, Icons.Rounded.VideoLibrary, "Save video / audio"),
             Triple(MenuAction.Find, Icons.Rounded.FindInPage, "Find in page"),
             Triple(MenuAction.Zoom, Icons.Rounded.ZoomIn, "Zoom"),
             Triple(MenuAction.Desktop, Icons.Rounded.DesktopWindows, if (tab.desktopMode) "Mobile site" else "Desktop site"),
@@ -112,7 +115,7 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Library, Icons.Rounded.LocalLibrary, "Library"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
         ).filter { (a, _, _) ->
-            !(tab.isNewTab && a in setOf(MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp, MenuAction.ReaderView) ||
+            !(tab.isNewTab && a in setOf(MenuAction.SaveMedia, MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp, MenuAction.ReaderView) ||
                 a == MenuAction.Forward && !tab.canGoForward ||
                 // Already in app mode (the menu opened from the app-mode pill): nothing to switch to.
                 a == MenuAction.UseAsApp && tab.appMode)
@@ -366,6 +369,14 @@ fun PromptHost(vm: BrowserViewModel, onPickFiles: (PendingPrompt.File) -> Unit) 
                 MenuRow(Icons.Rounded.Share, "Share") {
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, target), null))
                     done()
+                }
+                // A long-pressed video or song: the Save sheet, with this one first.
+                if (p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO || p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO) {
+                    val audio = p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO
+                    MenuRow(Icons.Rounded.Download, if (audio) "Save audio" else "Save video or its audio") {
+                        vm.saveMediaAsk = app.dhaal.download.SaveMediaAsk(p.src?.takeIf { it.startsWith("http") })
+                        done()
+                    }
                 }
                 if (p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE && p.src != null) {
                     MenuRow(Icons.Rounded.Download, "Download image") { vm.download(p.src, null, null, vm.selected?.private == true); done() }

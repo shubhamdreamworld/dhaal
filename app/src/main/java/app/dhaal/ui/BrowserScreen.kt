@@ -45,7 +45,7 @@ import app.dhaal.browser.PendingPrompt
 import app.dhaal.data.BarPosition
 import org.mozilla.geckoview.GeckoView
 
-enum class Overlay { None, Search, Tabs, History, Bookmarks, Settings }
+enum class Overlay { None, Search, Tabs, History, Bookmarks, Settings, Downloads }
 
 /**
  * The browser: one GeckoView that shows the selected tab's session, the toolbar (bottom by
@@ -144,7 +144,7 @@ fun BrowserScreen(
             Command.Bookmark -> vm.toggleBookmark()
             Command.Bookmarks -> overlay = Overlay.Bookmarks
             Command.History -> overlay = Overlay.History
-            Command.Downloads -> onDownloads()
+            Command.Downloads -> overlay = Overlay.Downloads
             Command.Share -> onShare(tab.url)
             Command.Desktop -> vm.toggleDesktop()
             Command.UseAsApp -> { tab.appMode = true; appChrome.reveal(withHint = true) }
@@ -318,7 +318,10 @@ fun BrowserScreen(
                 }
             }
             if (tab.fullscreen && tab.media != null && !inPip) {
-                VideoOverlay(tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() })
+                VideoOverlay(
+                    tab, onPip = onPip, onMessage = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() },
+                    onSave = { vm.saveMediaAsk = app.dhaal.download.SaveMediaAsk() },
+                )
             }
 
             if (!noChrome) {
@@ -338,7 +341,10 @@ fun BrowserScreen(
                             onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
                             onAi = { openAi() },
                             extraActions = extraToolbarActions,
-                            shields = { VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true } },
+                            shields = {
+                                DownloadBadge(tab) { vm.saveMediaAsk = app.dhaal.download.SaveMediaAsk() }
+                                VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true }
+                            },
                             bottom = bottomBar,
                             onPasteAndGo = { vm.load(it) },
                             onShare = { onShare(tab.url) },
@@ -375,6 +381,8 @@ fun BrowserScreen(
         Overlay.History -> HistoryPage(vm, onOpen = { vm.load(it); overlay = Overlay.None }) { overlay = Overlay.None }
         Overlay.Bookmarks -> BookmarksPage(vm, onOpen = { vm.load(it); overlay = Overlay.None }) { overlay = Overlay.None }
         Overlay.Settings -> SettingsPage(vm) { overlay = Overlay.None }
+        // Dhaal's own list (media, and files saved through the VPN); the folder icon opens the phone's.
+        Overlay.Downloads -> DownloadsPage(onPhoneDownloads = onDownloads) { overlay = Overlay.None }
         Overlay.None -> Unit
     }
 
@@ -386,7 +394,8 @@ fun BrowserScreen(
             MenuAction.NewPrivate -> vm.newTab(private = true)
             MenuAction.Bookmarks -> overlay = Overlay.Bookmarks
             MenuAction.History -> overlay = Overlay.History
-            MenuAction.Downloads -> onDownloads()
+            MenuAction.Downloads -> overlay = Overlay.Downloads
+            MenuAction.SaveMedia -> vm.saveMediaAsk = app.dhaal.download.SaveMediaAsk()
             MenuAction.Find -> vm.find("")
             MenuAction.Zoom -> { vm.find(null); vm.zoomBar = true }
             MenuAction.Desktop -> vm.toggleDesktop()
@@ -432,6 +441,10 @@ fun BrowserScreen(
         (context.applicationContext as app.dhaal.DhaalApp).ai, tab, vm.tabs.filter { !it.private },
         startTask = aiTask, startQuestion = aiQuestion, backdrop = aiBackdrop,
     ) { aiSheet = false; aiBackdrop = null }
+    // Save video / audio (owner, 29 Oct 2026): from the badge, the menu, the video controls or a long press.
+    vm.saveMediaAsk?.let { ask ->
+        SaveMediaSheet(vm, tab, ask, onDismiss = { vm.saveMediaAsk = null }, onOpenDownloads = { vm.saveMediaAsk = null; overlay = Overlay.Downloads })
+    }
     UboPopupSheet(vm.shields)
     PromptHost(vm, onPickFiles)
 }

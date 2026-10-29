@@ -147,6 +147,39 @@ spots: `ui/Sheets.kt` (two menu items), `ui/BrowserScreen.kt` (their actions), `
 - **Testing.** Tested on the OPPO phone with a side-by-side debug install (`applicationIdSuffix ".reader"`,
   never committed). Licences: `assets/reader/licenses/NOTICE.txt`, also shown in Library → Stats → ⓘ.
 
+## Save video / audio (2026-10-29, not yet tested on a phone)
+
+Owner: "if we are browsing any site we see videos so we will be able to download those videos as
+videos or audios and in music sites audios". Package `app.dhaal.download`, plus `scan.js` and a
+section of `background.js` in the core extension (version 1.7).
+
+- **Finding.** `background.js` watches responses (webRequest, non-blocking; media, fetch and
+  other only) and keeps per tab at most 30 media files and stream playlists. It drops them when
+  the tab loads a new page, and sends `media+` (the count) for the toolbar badge. `scan.js` runs
+  in every frame only when the sheet opens; it reads `<video>`/`<audio>` (with `mediaKeys` = DRM),
+  `<source>`, links to media files and og:video/og:audio. `MediaFinder` merges the results and
+  reads each playlist (6 at most) to learn its qualities, whether it is protected and whether it
+  is live.
+- **Where.** The toolbar badge (only when the page has media), Menu → Save video / audio, the top
+  corner of the full-screen video controls, and a long press on a video. Menu → Downloads is now
+  Dhaal's own list; its folder icon opens the phone's.
+- **Saving** (`Downloads`, `DownloadService` notification, `downloads.json`). Files go to
+  Downloads/Dhaal through MediaStore (on Android 8–9: the folder itself plus a media scan).
+  - "Audio only" copies the sound track out with no re-encoding (`Remux`): AAC → .m4a,
+    Opus → .opus, Vorbis → .weba, MP3 → .mp3.
+  - HLS and DASH pieces are fetched three at a time, joined, and turned into an MP4.
+  - Plain AES-128 HLS is decrypted the way the player does it.
+  - DRM (EME, SAMPLE-AES, ContentProtection) and live streams are refused, with a message.
+- **Network path (`Net`).**
+  - VPN off: GeckoWebExecutor, which carries cookies and uses the private jar for private tabs.
+  - VPN on: Tor's SOCKS 9050, with names resolved by Tor. A download waits while Tor connects.
+  - Ordinary downloads made while the VPN is on no longer use Android's DownloadManager, which
+    would go outside Tor. Gecko's own answer is saved instead.
+- **Not supported:** YouTube (signed, scrambled streams; the sheet says so), DRM sites (Netflix,
+  Prime, Hotstar, Spotify…), live streams, and sites that need cookies while the VPN is on (the
+  Tor path sends no cookies).
+- **Tests:** `./gradlew :app:testDebugUnitTest` covers the playlists, file names and types.
+
 ## Still to do
 
 1. **Test**:

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -73,11 +74,11 @@ private val Speeds = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
  * Dhaal's controls over a fullscreen web video:
  *  - double-tap left / right third: back / forward 10 s, double-tap middle: play/pause
  *  - drag up/down on the left half: brightness; on the right half: volume
- *  - tap: show/hide the bar (seek, speed, PiP, lock, exit), lock: ignore touches
+ *  - tap: show/hide the bar (seek, speed, save, PiP, lock, exit), lock: ignore touches
  *  - "Use page controls" hands touches back to the site until the next fullscreen.
  */
 @Composable
-fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
+fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit, onSave: () -> Unit = {}) {
     val media = tab.media ?: return
     val context = LocalContext.current
     val activity = context as? Activity
@@ -190,6 +191,14 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit) {
                 }
             }
             return@Box
+        }
+
+        // Save this video, or only its sound (owner, 29 Oct 2026). Top corner: the bottom row is
+        // already full on an upright phone.
+        AnimatedVisibility(visible, Modifier.align(Alignment.TopEnd).padding(16.dp), enter = fadeIn(), exit = fadeOut()) {
+            IconButton(onClick = onSave, Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))) {
+                Icon(Icons.Rounded.Download, "Save video or audio", tint = Color.White)
+            }
         }
 
         AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {

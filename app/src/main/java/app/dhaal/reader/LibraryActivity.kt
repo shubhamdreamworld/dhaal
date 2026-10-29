@@ -393,7 +393,16 @@ private fun DownloadsDialog(onDismiss: () -> Unit, onOpen: (Uri) -> Unit) {
                     }
                     out.reversed()
                 }
-            }.getOrNull() ?: emptyList()
+            }.getOrNull().orEmpty() +
+                // Books saved while the VPN was on go through Dhaal's own downloads (Android's
+                // download manager can't use Tor).
+                withContext(Dispatchers.Main) {
+                    app.dhaal.download.Downloads.init(context.applicationContext as app.dhaal.DhaalApp)
+                    app.dhaal.download.Downloads.jobs.filter { j ->
+                        j.state == app.dhaal.download.SaveState.Done && j.uri != null && Formats.ofName(j.name) != null &&
+                            !j.name.endsWith(".html", true) && !j.name.endsWith(".htm", true)
+                    }.map { it.name to it.uri!! }
+                }
         }
     }
     AlertDialog(
