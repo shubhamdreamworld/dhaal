@@ -153,8 +153,10 @@ class MainActivity : FragmentActivity() {
 
     /** Shape of the PiP window: the video's own aspect ratio (Android allows 1:2.39 to 2.39:1). */
     private fun pipParams(): android.app.PictureInPictureParams.Builder {
-        val m = vm.selected?.media
-        val ratio = if (m != null && m.videoWidth > 0 && m.videoHeight > 0) m.videoWidth.toDouble() / m.videoHeight else 16.0 / 9
+        val t = vm.selected
+        val w = t?.fullVideoWidth?.toLong()?.takeIf { it > 0 } ?: t?.media?.videoWidth ?: 0L
+        val h = t?.fullVideoHeight?.toLong()?.takeIf { it > 0 } ?: t?.media?.videoHeight ?: 0L
+        val ratio = if (w > 0 && h > 0) w.toDouble() / h else 16.0 / 9
         val r = ratio.coerceIn(1 / 2.39 + 0.01, 2.39 - 0.01)
         return android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational((r * 1000).toInt(), 1000))
     }

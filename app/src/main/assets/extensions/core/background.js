@@ -78,6 +78,15 @@ let zooms = null;
 const zoomsReady = browser.storage.local.get("zooms").then(r => { if (!zooms) zooms = r.zooms || {}; });
 const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ""; } };
 
+// The full-screen video's shape, from media.js in whichever frame holds it, for the app's
+// rotation (a tall video stays upright).
+browser.runtime.onMessage.addListener((m, sender) => {
+  if (!m || m.type !== "shape" || !nativePort) return undefined;
+  const url = (sender.tab && sender.tab.url) || sender.url || "";
+  try { nativePort.postMessage({ type: "shape", url, w: Number(m.w) || 0, h: Number(m.h) || 0 }); } catch (e) {}
+  return undefined;
+});
+
 browser.runtime.onMessage.addListener((m, sender) => {
   if (!m || m.type !== "zoom?") return undefined;
   return zoomsReady.then(() => zooms[hostOf(sender.url || (sender.tab && sender.tab.url))] || 1);

@@ -76,6 +76,33 @@ document.addEventListener("resize", e => { if (fill && e.target instanceof HTMLV
 document.addEventListener("loadedmetadata", () => { if (fill) schedule(100); }, true);
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) { fill = false; unfill(); } });
 
+// ---- the full-screen video's shape --------------------------------------------------------
+// Owner, 29 Oct 2026: "portrait video is unable to play in portrait mode, they went to
+// landscape". Sites put their player box full screen, not the <video>, so the engine often
+// can't say how tall the picture is. This frame measures the video it put full screen and tells
+// the app (again when the next one starts, as Shorts and Reels do), so a tall one stays upright.
+let sentShape = "";
+function sendShape() {
+  const fs = document.fullscreenElement;
+  if (!fs) { sentShape = ""; return; }
+  let best = null, area = 0;
+  const vids = fs instanceof HTMLVideoElement ? [fs] : fs.querySelectorAll("video");
+  vids.forEach(v => {
+    const r = v.getBoundingClientRect();
+    const a = r.width * r.height + (v.paused ? 0 : 1e9); // the one playing first
+    if (v.videoWidth > 0 && v.videoHeight > 0 && a > area) { best = v; area = a; }
+  });
+  if (!best) return;
+  const key = best.videoWidth + "x" + best.videoHeight;
+  if (key === sentShape) return;
+  sentShape = key;
+  try { browser.runtime.sendMessage({ type: "shape", w: best.videoWidth, h: best.videoHeight }).catch(() => {}); } catch (e) {}
+}
+document.addEventListener("fullscreenchange", () => { sentShape = ""; sendShape(); setTimeout(sendShape, 300); setTimeout(sendShape, 1200); });
+document.addEventListener("loadedmetadata", () => { if (document.fullscreenElement) sendShape(); }, true);
+document.addEventListener("resize", e => { if (document.fullscreenElement && e.target instanceof HTMLVideoElement) sendShape(); }, true);
+document.addEventListener("playing", () => { if (document.fullscreenElement) sendShape(); }, true);
+
 // ---- background play ----------------------------------------------------------------------
 // Owner, 23 Oct 2026: "in Brave browser we can … do same as implemented in Brave or more ways so
 // one blocked another can be used". Once something in this tab has played, the music keeps going

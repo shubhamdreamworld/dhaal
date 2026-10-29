@@ -238,6 +238,18 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             val url = m.optString("url").substringBefore('#')
             tabs.firstOrNull { it.url.substringBefore('#') == url }?.mediaFound = m.optInt("count")
         }
+        // The full-screen video's real shape (media.js), so a tall one stays upright (owner,
+        // 29 Oct 2026: "portrait video is unable to play in portrait mode, they went to landscape").
+        CoreLink.on("shape") { m ->
+            val url = m.optString("url").substringBefore('#')
+            val w = m.optInt("w"); val h = m.optInt("h")
+            if (w <= 0 || h <= 0) return@on
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                (tabs.firstOrNull { it.url.substringBefore('#') == url } ?: selected)?.let {
+                    it.fullVideoWidth = w; it.fullVideoHeight = h
+                }
+            }
+        }
     }
 
     /** Starts saving, after asking (once) to show its progress and, on Android 8–9, for storage. */
@@ -510,7 +522,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 scheduleSave()
             }
 
-            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { tab.fullscreen = fullScreen }
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+                if (!fullScreen) { tab.fullVideoWidth = 0; tab.fullVideoHeight = 0 }
+                tab.fullscreen = fullScreen
+            }
 
 
             override fun onCloseRequest(session: GeckoSession) { closeTab(tab.id) }

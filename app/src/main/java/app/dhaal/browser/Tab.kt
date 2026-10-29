@@ -41,6 +41,13 @@ class Tab(
     var thumbnail by mutableStateOf<Bitmap?>(null)
     var desktopMode by mutableStateOf(false)
     var fullscreen by mutableStateOf(false)
+    /**
+     * The picture size of the video shown full screen, as the page itself measures it (media.js;
+     * 0 = not known yet). Gecko's own full-screen report often has no size (the site puts its
+     * player box full screen, not the video), which turned tall videos sideways.
+     */
+    var fullVideoWidth by mutableStateOf(0)
+    var fullVideoHeight by mutableStateOf(0)
     /** Ads, trackers and other requests uBlock Origin blocked on the current page. */
     var blocked by mutableStateOf(0)
     /** Tracking protection on for this site (Shields up). */

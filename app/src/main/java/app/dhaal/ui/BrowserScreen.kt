@@ -307,13 +307,24 @@ fun BrowserScreen(
             // A wide video that goes full screen turns the phone to landscape by itself (as the
             // YouTube app does; 26 Oct 2026, for eShare); a tall one stays upright. Out of full
             // screen and out of app mode, the phone rotates as it was set to.
-            androidx.compose.runtime.LaunchedEffect(tab.appMode, tab.fullscreen, tab.media?.videoWidth, tab.media?.videoHeight) {
+            // The shape comes from the page (media.js) or Gecko, often a moment after full screen
+            // starts: until then nothing turns, and a tall video is never put sideways (owner,
+            // 29 Oct 2026: "portrait video is unable to play in portrait mode, they went to
+            // landscape"). Only a shape that never comes falls back to landscape, after a wait.
+            val shapeW = tab.fullVideoWidth.toLong().takeIf { it > 0 } ?: tab.media?.videoWidth ?: 0L
+            val shapeH = tab.fullVideoHeight.toLong().takeIf { it > 0 } ?: tab.media?.videoHeight ?: 0L
+            androidx.compose.runtime.LaunchedEffect(tab.appMode, tab.fullscreen, shapeW, shapeH) {
                 val a = context as? android.app.Activity ?: return@LaunchedEffect
-                val m = tab.media
+                val landscape = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 when {
-                    tab.fullscreen && (m == null || m.videoWidth == 0L || m.videoWidth >= m.videoHeight) ->
-                        a.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    tab.fullscreen -> Unit // a tall video: leave it upright
+                    tab.fullscreen && shapeW > 0 && shapeH > 0 ->
+                        if (shapeW >= shapeH) a.requestedOrientation = landscape
+                        // Tall: upright, also when it was turned for a wide one shown before it.
+                        else if (a.requestedOrientation == landscape) a.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    tab.fullscreen -> {
+                        kotlinx.coroutines.delay(1500)
+                        a.requestedOrientation = landscape
+                    }
                     !tab.appMode -> a.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             }

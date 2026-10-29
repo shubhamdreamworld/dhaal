@@ -37,8 +37,8 @@ class TabMedia(val session: GeckoMediaSession) {
     private var positionSec = 0.0
     private var positionAt = SystemClock.elapsedRealtime()
     var rate by mutableStateOf(1.0)
-    var videoWidth = 0L
-    var videoHeight = 0L
+    var videoWidth by mutableStateOf(0L)
+    var videoHeight by mutableStateOf(0L)
 
     /** Position now, counting the time since Gecko last reported it. */
     fun position(): Double {
