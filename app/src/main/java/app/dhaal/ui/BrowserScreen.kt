@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
@@ -211,7 +212,12 @@ fun BrowserScreen(
                 when {
                     // Full screen hides the bars (no padding then); a bar that stays on screen
                     // anyway keeps the page's own buttons out from under it.
-                    noChrome -> Modifier.windowInsetsPadding(WindowInsets.tappableElement)
+                    // systemBars, not tappableElement: on the Lenovo tablet (30 Oct 2026) the
+                    // tappable insets stayed after the bars were hidden and left a dark band
+                    // above and below every full-screen video; hidden bars are 0 here.
+                    noChrome -> Modifier.windowInsetsPadding(
+                        WindowInsets.systemBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                    )
                     // Bottom bar: the page runs under the gesture handle once the bar slides away;
                     // only 3-button navigation keeps its own strip — below the page, or beside it
                     // when the phone is turned, where it sat over the page's right edge and the
