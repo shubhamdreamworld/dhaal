@@ -80,6 +80,8 @@ import app.dhaal.download.SaveMediaAsk
 import app.dhaal.download.SaveRequest
 import app.dhaal.download.SaveState
 import app.dhaal.download.StoreTarget
+import app.dhaal.download.YtUrl
+import app.dhaal.download.Quality
 
 /**
  * Toolbar badge: this page plays or loaded a video or a song, tap to save it. Only shown when
@@ -89,7 +91,7 @@ import app.dhaal.download.StoreTarget
 fun DownloadBadge(tab: Tab, onClick: () -> Unit) {
     if (tab.isNewTab) return
     val found = tab.mediaFound
-    if (found == 0 && (tab.media == null || MediaTypes.isYoutube(tab.url))) return
+    if (found == 0 && tab.media == null && !YtUrl.isVideoPage(tab.url)) return
     val scheme = MaterialTheme.colorScheme
     IconButton(onClick = onClick) {
         Box {
@@ -120,23 +122,32 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
         page = null
         page = runCatching { MediaFinder.find(tab, ask.src) }.getOrElse { PageMedia(emptyList(), false, false, false, false) }
     }
-    fun save(m: FoundMedia, audioOnly: Boolean, quality: String? = null) {
+    val pageUrl = tab.url.takeIf { it.startsWith("http") }
+    fun save(m: FoundMedia, audioOnly: Boolean, quality: Quality? = null) {
+        Downloads.rememberChoice(pageUrl, audioOnly)
         // A link with no name of its own keeps the file's name, not the page's (every file of a
         // page would otherwise be called after it).
-        vm.saveMedia(
+        val r = if (m.kind == MediaKind.YouTube) {
+            // The chosen stream (or the default: the best phone-sized picture, the best sound).
+            val q = quality ?: (if (audioOnly) m.audioQualities.firstOrNull() else m.qualities.firstOrNull { it.height <= 1080 } ?: m.qualities.firstOrNull())
+            if (q?.url == null) return
             SaveRequest(
-                m.kind, m.url, audioOnly, m.title, tab.url.takeIf { it.startsWith("http") }, tab.private,
-                mime = m.mime, quality = quality,
-            ),
-        )
+                m.kind, q.url, audioOnly, m.title, pageUrl, tab.private, quality = q.id,
+                audioUrl = if (audioOnly) null else q.url2, ext = q.ext, size = q.size, audioSize = if (audioOnly) 0 else q.size2,
+            )
+        } else {
+            SaveRequest(m.kind, m.url, audioOnly, m.title, pageUrl, tab.private, mime = m.mime, quality = quality?.id)
+        }
+        vm.saveMedia(r)
         onDismiss()
     }
+    val preferAudio = Downloads.defaultAudioOnly(pageUrl)
     val scheme = MaterialTheme.colorScheme
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Text("Save video or audio", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
             Text(
-                "Saved to Downloads/${StoreTarget.FOLDER}" + if (vm.vpn.enabled) " · through the private VPN" else "",
+                "Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}" + if (vm.vpn.enabled) " · through the private VPN" else "",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp),
             )
             Spacer(Modifier.height(8.dp))
@@ -149,8 +160,9 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
                 }
                 p.items.isEmpty() -> Notice(
                     when {
+                        p.youtubeError != null -> p.youtubeError
                         !p.answered -> "Couldn't look into this page yet. Reload it, or try again in a moment."
-                        p.youtube -> "YouTube doesn't let browsers save its videos, so Dhaal can't save them."
+                        p.youtube -> "Open a video on YouTube (a watch, Shorts or youtu.be page), then tap Save video / audio."
                         p.protected -> "This video is protected and can't be saved."
                         p.hiddenPlayer -> "This player hides its video. Play it for a few seconds, then tap Look again."
                         else -> "No videos or music found on this page yet. Play the video or song first, then tap Look again."
@@ -158,7 +170,7 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
                     locked = p.protected && !p.youtube,
                 )
                 else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-                    items(p.items, key = { it.url }) { m -> MediaRow(m, onSave = ::save) }
+                    items(p.items, key = { it.url }) { m -> MediaRow(m, preferAudio, onSave = ::save) }
                     if (p.protected) item { Notice("A video on this page is protected and can't be saved.", locked = true) }
                 }
             }
@@ -187,6 +199,7 @@ private fun Notice(text: String, locked: Boolean = false) {
 private fun describe(m: FoundMedia): String {
     val parts = ArrayList<String>()
     parts += when {
+        m.kind == MediaKind.YouTube -> "YouTube"
         m.kind != MediaKind.File && m.audio -> "Audio stream"
         m.kind != MediaKind.File -> "Video stream"
         m.audio -> "Audio"
@@ -202,11 +215,17 @@ private fun describe(m: FoundMedia): String {
     return parts.joinToString(" · ")
 }
 
+/**
+ * One thing to save, with "Video" and "Audio only". [preferAudio] is how this site was saved
+ * last time: that button is the filled one. YouTube rows open a row of picture sizes under
+ * "Video" and of sound tracks under "Audio only" (highest bit rate first).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MediaRow(m: FoundMedia, onSave: (FoundMedia, Boolean, String?) -> Unit) {
+private fun MediaRow(m: FoundMedia, preferAudio: Boolean?, onSave: (FoundMedia, Boolean, Quality?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var choose by remember(m.url) { mutableStateOf(false) }
+    var chooseAudio by remember(m.url) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(12.dp), color = scheme.surfaceContainerHighest, modifier = Modifier.size(40.dp)) {
@@ -223,20 +242,29 @@ private fun MediaRow(m: FoundMedia, onSave: (FoundMedia, Boolean, String?) -> Un
         when {
             m.protected -> Text("This video is protected and can't be saved.", style = MaterialTheme.typography.bodyMedium, color = scheme.error)
             m.live -> Text("This is a live stream. It can't be saved.", style = MaterialTheme.typography.bodyMedium, color = scheme.error)
-            m.audio -> Button(onClick = { onSave(m, true, null) }) { Text("Save audio") }
+            m.audio && m.audioQualities.size <= 1 -> Button(onClick = { onSave(m, true, m.audioQualities.firstOrNull()) }) { Text("Save audio") }
             else -> {
+                val videoFilled = preferAudio != true
+                val onVideo = { if (m.qualities.size > 1) { choose = !choose; chooseAudio = false } else onSave(m, false, null) }
+                val onAudio = { if (m.audioQualities.size > 1) { chooseAudio = !chooseAudio; choose = false } else onSave(m, true, null) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { if (m.qualities.size > 1) choose = !choose else onSave(m, false, null) }) {
-                        Icon(Icons.Rounded.Movie, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Video")
+                    if (!m.audio) {
+                        if (videoFilled) Button(onClick = onVideo) { Icon(Icons.Rounded.Movie, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Video") }
+                        else OutlinedButton(onClick = onVideo) { Icon(Icons.Rounded.Movie, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Video") }
                     }
-                    OutlinedButton(onClick = { onSave(m, true, null) }) {
-                        Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Audio only")
-                    }
+                    if (videoFilled && !m.audio) OutlinedButton(onClick = onAudio) { Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Audio only") }
+                    else Button(onClick = onAudio) { Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Audio only") }
                 }
                 if (choose) {
                     Text("Choose the quality", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        m.qualities.forEach { q -> FilterChip(selected = false, onClick = { onSave(m, false, q.id) }, label = { Text(q.label) }) }
+                        m.qualities.forEach { q -> FilterChip(selected = false, onClick = { onSave(m, false, q) }, label = { Text(q.label) }) }
+                    }
+                }
+                if (chooseAudio) {
+                    Text("Choose the sound", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        m.audioQualities.forEach { q -> FilterChip(selected = false, onClick = { onSave(m, true, q) }, label = { Text(q.label) }) }
                     }
                 }
             }
@@ -264,7 +292,7 @@ fun DownloadsPage(onPhoneDownloads: () -> Unit, onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text("Nothing saved yet", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "On a page with a video or a song, tap the download button in the address bar, or Menu → Save video / audio. Files go to Downloads/${StoreTarget.FOLDER}.",
+                        "On a page with a video or a song, tap the download button in the address bar, or Menu → Save video / audio. Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}.",
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -283,7 +311,7 @@ private fun JobRow(j: SaveJob, onOpen: () -> Unit, onShare: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val icon: ImageVector = when {
         j.mime.startsWith("audio/") || j.request?.audioOnly == true -> Icons.Rounded.MusicNote
-        j.mime.startsWith("video/") || j.request?.kind?.let { it != MediaKind.File } == true || MediaTypes.extOf(j.name) in MediaTypes.videoExt -> Icons.Rounded.Movie
+        j.mime.startsWith("video/") || (j.request?.kind?.let { it != MediaKind.File } == true && j.request?.audioOnly != true) || MediaTypes.extOf(j.name) in MediaTypes.videoExt -> Icons.Rounded.Movie
         else -> Icons.AutoMirrored.Rounded.InsertDriveFile
     }
     Row(

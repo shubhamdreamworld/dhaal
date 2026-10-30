@@ -1,6 +1,6 @@
 # Dhaal — work log (handoff notes)
 
-Last updated: 2026-10-23. Written so another agent or Claude account can continue.
+Last updated: 2026-10-30 (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026" below). Written so another agent or Claude account can continue.
 Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
 
 ## What Dhaal is
@@ -180,6 +180,111 @@ section of `background.js` in the core extension (version 1.7).
   Tor path sends no cookies).
 - **Tests:** `./gradlew :app:testDebugUnitTest` covers the playlists, file names and types.
 
+
+## 30 Oct 2026 — YouTube saving, model download through Tor, background play, release (not yet on a phone)
+
+Done on the `E:\meeraventures\apps\dhaal` clone (committed locally, not pushed). Nothing here has
+run on a phone yet: this machine has no device and no emulator was started (another agent builds
+on it). Unit tests: 53 pass (`:app:testDebugUnitTest`). See `CHANGELOG.md` 0.2.0 for the list.
+
+- **YouTube** (owner: "through Dhaal browser I am unable to download YouTube videos"). Why it
+  never worked: YouTube's page has no `<video src>`; the player fetches scrambled, signed,
+  expiring googlevideo chunks (picture and sound apart), behind a cipher that changes with every
+  player release and, since 2025, through SABR where the player's requests are not plain files;
+  `background.js` rightly dropped them (`PIECE` regex) and `MediaFinder` filtered YouTube out.
+  Approach taken: **NewPipeExtractor v0.26.5** (JitPack, GPL-3.0; Dhaal is GPLv3 already) asks
+  YouTube the way its apps do and returns plain stream addresses with itag/size/height/bit rate.
+  Its HTTP goes through `Net` (`YouTube.NetDownloader`: POST + headers added to `Net.open`,
+  `anonymous` = no browser cookies; Tor when the VPN is on). `YtPick` chooses: per height one
+  stream, sound-inside first, MP4 over WebM, silent MP4 + best M4A / silent WebM + best Opus so
+  `Remux` (MediaMuxer) can join them; audio: all tracks, highest bit rate first, original before
+  dubbed. `Downloads.saveYouTube` fetches in 9 MB range pieces (`joinAll`), probes the first
+  address and re-resolves on 403/404/410 (addresses die after ~6 h and are bound to the network
+  identity that asked: with Tor, a circuit change mid-download can 403 → Retry re-resolves).
+  Rejected: in-page extraction of `ytInitialPlayerResponse` (progressive itag 18/22 are cipher-
+  and n-throttle-bound and often 403 without PoToken in 2026) and capturing the player's own
+  googlevideo requests (SABR makes them useless; needs the video played first).
+  **Known limits:** needs NewPipeExtractor to be current (bump `newpipeExtractor` in
+  `libs.versions.toml` when YouTube breaks it); no PoToken provider is set, so videos that
+  YouTube gates behind one may fail with "YouTube couldn't be read" (NewPipe's own app has the
+  same gap without its JS-based provider); music.youtube.com pages work only as watch URLs.
+- **Folders:** video → Movies/Dhaal (MediaStore.Video), audio → Music/Dhaal (MediaStore.Audio),
+  other → Downloads/Dhaal (`StoreTarget.folderName`). Per-site Video/Audio default in prefs
+  `save_modes` (`Downloads.defaultAudioOnly/rememberChoice`).
+- **Model download** (`ai/ModelDownload.kt`): no more DownloadManager (it ran outside Tor). Range
+  resume from `.part`, retries, Stop button, downloads notification shows it. `DhaalAi.download()`
+  for the Dhaal engine; `dropLegacyDownload()` cancels a 0.1.0 DownloadManager download.
+- **Background play:** was already built (media.js layers 1–4, `WebMediaService`,
+  `suspendMediaWhenInactive(false)`, `media.block-autoplay-until-in-foreground=false`). Added
+  `PlaybackArbiter` (pure state machine, 7 tests) and `stopService` when nothing is left.
+  Audio focus and media buttons: Gecko takes audio focus for playing media; Media3's
+  `MediaSessionService` routes headset/Bluetooth buttons to `WebPlayer` → Gecko's MediaSession.
+- **Release:** 0.2.0 / versionCode 2; unsigned release when `keystore.properties` is absent
+  (`signingConfig = signingConfigs.findByName("release")`); AI card strings in `strings.xml`.
+- **Telemetry check:** `com.google.android.datatransport:*` is in the release tree via
+  `mlkit:genai-prompt` → `mlkit:common`; NOT excluded (crash risk in ML Kit start-up without a
+  phone to verify); documented in README. Decision for the owner: keep Gemini Nano (and the
+  transport) or drop it.
+
+- **Google sign-in** (owner: cannot sign in to YouTube inside Dhaal). Audit (details in README
+  "Signing in to Google and YouTube"): UA is GeckoView's default, cookie policy is Firefox strict's,
+  no fingerprinting resistance, stock uBO lists, cookies persist. The one thing never tested was
+  the "YouTube sign-in fix" (`youtubeWeb()` / `browser_fallback_url` in `onLoadRequest`), which
+  only keeps `vnd.youtube:` and `intent:` links on the web. Added `SignInPolicy` (12 tests): on the
+  sign-in hosts tracking protection is switched off per site (`Shields.setTrackingProtection`,
+  reloads once) and the core extension's three content scripts are excluded (`exclude_matches`,
+  manifest 1.9), and a Tor notice (`BrowserEvent.Message`) once per tab. If sign-in still fails on
+  the phone, capture the exact Google error text and the URL where it loops; the next things to
+  try, in order: (a) toggle the shield off on youtube.com too, (b) Settings → clear youtube.com +
+  google.com data, then retry, (c) a private tab (fresh cookies), (d) `about:config`-style check of
+  `network.cookie.cookieBehavior` in a debug build (expect 5).
+
+### Device test plan (owner's phone; nothing below has been run)
+
+Install `app/build/outputs/apk/debug/app-debug.apk` (`adb install -r`, OPPO or Motorola).
+
+0. **Google sign-in.** VPN off. Open `https://m.youtube.com` → menu → Sign in → Google's page
+   (accounts.google.com) loads; the shield icon shows off there; complete the sign-in (password,
+   2-step) → back on YouTube signed in (avatar top right). Reload: still signed in. Close Dhaal
+   from Recents, reopen: still signed in (Settings → "Clear data when closing Dhaal" must be off).
+   Then turn the VPN on and open accounts.google.com: the notice about Tor appears once. Then, in
+   the same session: play a music video and lock the screen (step 3), download a video and an
+   audio-only file (step 1). Record any Google error text verbatim.
+
+1. **YouTube video.** Open `https://www.youtube.com/watch?v=jNQXAC9IVRw` (or any video) in a normal
+   tab. The download badge appears in the address bar even before play. Tap it (or Menu → Save
+   video / audio). Expect one row "YouTube · <title> · <length>" with **Video** and **Audio only**.
+   - Tap **Video** → chips "1080p · ~N MB", "720p · ~…", "360p · ~…" … Tap 720p. Downloads page:
+     "Checking the video…", then progress, then "Putting the video together…", then Saved. Open
+     it: plays with sound, in Movies/Dhaal (Files app → Movies → Dhaal; gallery shows it).
+   - Tap **Audio only** → chips "Opus · 160 kbps · N MB", "M4A · 128 kbps · …". Tap M4A. Saved as
+     `<title>.m4a` in Music/Dhaal; a music app lists it. Opus saves as `.weba`.
+   - Reopen the sheet on another YouTube page: **Audio only** is now the filled button (per-site
+     default). Pick Video once → Video is filled again.
+   - Shorts (`youtube.com/shorts/<id>`) and `youtu.be/<id>` links: same sheet.
+   - A live stream: the row says it can't be saved. An age-restricted video: expect "YouTube
+     couldn't be read (…)" — record the exact text.
+   - Retry after >6 h on a finished-then-removed file: Downloads → Retry must re-resolve.
+   - VPN on: the sheet header says "through the private VPN"; the download works but slower; if it
+     fails with "The site refused…", tap Retry (circuit change). Record.
+2. **Other sites** (never tested on a phone either, WORKLOG 29 Oct): a plain `<video>` MP4
+   (test-videos.co.uk), an HLS page (e.g. a news site's clips), a DASH page; Video and Audio only
+   each. Files land in Movies/Dhaal and Music/Dhaal.
+3. **Background play.** Play a YouTube video (and separately a music site), press Home: audio
+   continues; the notification shows title, play/pause, ±10 s; lock the screen: continues;
+   lock-screen controls work; headset button pauses/resumes; pause from the notification stays
+   paused (layer 4 must not undo it); close the tab → notification gone, and in Settings →
+   Battery → Dhaal no "running in background" after a minute. Swipe Dhaal away from Recents →
+   media stops.
+4. **AI model download.** Settings → AI → Dhaal AI model → Download with the VPN **off**: progress
+   in the card and in the downloads notification; Stop, then Resume ("Resume (N MB done)") carries
+   on; kill Dhaal mid-download, reopen: Resume. With the VPN **on**: the card says it goes through
+   Tor; while Tor connects the notification says "Waiting for the private VPN to connect…"; then
+   it downloads (slowly). Optionally watch the Wi-Fi router's connection list for huggingface.co:
+   there must be none.
+5. **Release:** `./gradlew :app:assembleRelease` with the keystore → per-ABI signed APKs; install
+   the arm64 one over the 0.1.0 install (same key) and check the model file and settings survive.
+
 ## Still to do
 
 1. **Test**:
@@ -189,10 +294,9 @@ section of `background.js` in the core extension (version 1.7).
    - "Ask anything" from the new tab;
    - the AI on the OPPO phone (slower CPU: check the speed);
    - the YouTube sign-in fix (links that try to open the YouTube or Google apps should stay on the web; `youtubeWeb()` / `browser_fallback_url` in `BrowserViewModel.onLoadRequest`).
-2. **Release build**:
-   - `assembleRelease`, then copy to `dist/Dhaal-0.2.0-<abi>.apk`;
-   - bump `versionName` in `app/build.gradle.kts`;
-   - lint vital must pass. Fragment 1.8.9 is pinned for the ActivityResult lint.
+2. **Release build**: version is 0.2.0 and lint vital passes (30 Oct); still to do on the owner's
+   machine with the keystore: `assembleRelease`, then copy to `dist/Dhaal-0.2.0-<abi>.apk`.
+   Fragment 1.8.9 is pinned for the ActivityResult lint.
 3. **GitHub releases.** Do this only from the owner's terminal tabs.
    - Create the public repos `shubhamdreamworld/dhaal-releases` and `shubhamdreamworld/tunewell-releases`.
    - `gh release create` with the APKs plus a source zip made with `git archive`, to meet the GPL (uBO and FFmpeg).

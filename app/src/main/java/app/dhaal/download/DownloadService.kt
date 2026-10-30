@@ -13,6 +13,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.dhaal.MainActivity
+import app.dhaal.ai.ModelDownload
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,7 +40,7 @@ class DownloadService : Service() {
             .onFailure { stopSelf(); return START_NOT_STICKY }
         if (loop?.isActive != true) loop = scope.launch {
             delay(300)
-            while (Downloads.active.isNotEmpty()) {
+            while (Downloads.active.isNotEmpty() || ModelDownload.active) {
                 getSystemService(NotificationManager::class.java).notify(ONGOING, ongoing())
                 delay(1000)
             }
@@ -60,6 +61,7 @@ class DownloadService : Service() {
 
     private fun ongoing(): Notification {
         val list = Downloads.active
+        if (list.isEmpty() && ModelDownload.active) return modelNotification()
         val one = list.singleOrNull()
         val running = list.filter { it.progress >= 0 }
         val pct = if (running.isEmpty()) -1 else (running.sumOf { it.progress.toDouble() } / running.size * 100).toInt()
@@ -80,6 +82,26 @@ class DownloadService : Service() {
             .setContentTitle(title)
             .setContentText(text)
             .setProgress(100, pct.coerceAtLeast(0), pct < 0)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(openApp(this))
+            .build()
+    }
+
+    /** The AI model on its way in (through the same network path as every other download). */
+    private fun modelNotification(): Notification {
+        val pct = (ModelDownload.progress * 100).toInt()
+        val text = when {
+            ModelDownload.note.isNotEmpty() -> ModelDownload.note
+            ModelDownload.total > 0 -> MediaTypes.size(ModelDownload.done) + " of " + MediaTypes.size(ModelDownload.total)
+            else -> MediaTypes.size(ModelDownload.done)
+        }
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(ModelDownload.title)
+            .setContentText(text)
+            .setProgress(100, pct, ModelDownload.total <= 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -118,7 +140,7 @@ class DownloadService : Service() {
             val n = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(if (job.state == SaveState.Done) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
                 .setContentTitle(if (job.state == SaveState.Done) "Saved: $name" else "Couldn't save: $name")
-                .setContentText(if (job.state == SaveState.Done) "In Downloads/${StoreTarget.FOLDER}" else job.message)
+                .setContentText(if (job.state == SaveState.Done) "In ${StoreTarget.folderName(job.mime)}" else job.message)
                 .setAutoCancel(true)
                 .setContentIntent(tap)
                 .build()

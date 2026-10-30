@@ -1,0 +1,52 @@
+# Changelog
+
+## 0.2.0 (versionCode 2) — 30 October 2026 (built, not yet tested on a phone)
+
+### Save video / audio
+- **YouTube videos can be saved.** The sheet on a YouTube video page (watch, Shorts, youtu.be,
+  music.youtube.com) offers **Video** with the picture sizes on offer and **Audio only** with
+  every sound track, highest bit rate first (`download/YouTube.kt`, `YtPick.kt`). Streams come
+  from NewPipeExtractor (GPL-3.0-or-later; see README "Licence"), fetched in 9 MB pieces through
+  Dhaal's own network path (Tor when the VPN is on), joined on the phone. Expired addresses are
+  resolved again on Retry. The earlier "YouTube doesn't let browsers save its videos" notice is
+  gone. (Owner: "through Dhaal browser I am unable to download YouTube videos".)
+- Videos go to **Movies/Dhaal** and music to **Music/Dhaal** (other files stay in
+  Downloads/Dhaal); the "Saved" notification names the folder.
+- The sheet remembers, per site, whether you chose Video or Audio only last time.
+
+### Privacy
+- **The AI model download no longer goes outside Tor.** It used Android's `DownloadManager`,
+  which runs in a system process and knows nothing about Dhaal's VPN, so with Tor on the model
+  was fetched, and the phone's address shown, outside Tor. It now goes through `Net` like every
+  other download: the engine with the VPN off, Tor's SOCKS port with it on, waiting while Tor
+  connects. It resumes from the `.part` file (also one a DownloadManager download left behind),
+  shows progress in the downloads notification, has a Stop button, and the setup card says when
+  the download will go through Tor (`ai/ModelDownload.kt`, unit-tested in `ModelFetchPlanTest`).
+  A DownloadManager download still pending from 0.1.0 is cancelled on first start.
+
+### Background play
+- `PlaybackArbiter` (unit-tested) decides which tab owns the media controls; the media service
+  is now stopped, not just released, when nothing is left to control.
+
+### Signing in to Google / YouTube
+- On Google's sign-in pages only (accounts.google.com and country domains, accounts.youtube.com,
+  myaccount.google.com, youtube.com/signin), Gecko's tracking protection is switched off as a
+  per-site exception and Dhaal's content scripts stay off the page (core extension 1.9,
+  `exclude_matches`), so Google's checks find an untouched Firefox-for-Android browser. YouTube's
+  own ad blocking is unchanged (`browser/SignInPolicy.kt`, unit-tested). With the VPN on, a notice
+  on the sign-in page says Google often refuses sign-in over Tor and how to proceed. UA, cookie
+  policy and persistence were checked and left as they were (see README).
+
+### Release readiness
+- Version 0.2.0 / versionCode 2. `assembleRelease` builds unsigned per-ABI APKs when
+  `keystore.properties` is absent instead of signing them with the debug key; drop the file in
+  and they are signed. `lintVitalRelease` passes.
+- The AI setup card and settings note read their words from `res/values/strings.xml`.
+- README rewritten: what touches the internet, Save video / audio, background play, release
+  signing, licence (NewPipeExtractor).
+
+## 0.1.0 (versionCode 1) — 30 October 2026
+First public build: GeckoView browser, Shields (uBlock Origin + strict tracking protection),
+privacy lock-down, app lock, one-tap Tor VPN with kill switch, full-screen video and PiP,
+background play, on-device AI (Gemini Nano or a downloaded model, text-selection "Dhaal AI"),
+Reader view and Library, Save video / audio for plain files, HLS and DASH.

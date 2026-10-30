@@ -1,3 +1,21 @@
 <resources>
     <string name="app_name">Dhaal</string>
+
+    <!-- AI setup card (ui/AiUi.kt) -->
+    <string name="ai_checking">Checking this phone\'s AI…</string>
+    <string name="ai_builtin_title">Your phone has Google\'s built-in AI (Gemini Nano).</string>
+    <string name="ai_builtin_fetch">Android needs to fetch it once. After that it works offline.</string>
+    <string name="ai_get_model">Get Dhaal\'s AI model</string>
+    <string name="ai_get_model_detail">A one-time %1$d MB download (use Wi-Fi). After that, summaries, questions and scam checks run fully on your phone, even offline.</string>
+    <string name="ai_download_via_tor">The private VPN is on, so the download goes through Tor: slower, and nothing leaves outside it. Turn the VPN off first if you prefer the direct route.</string>
+    <string name="ai_download">Download</string>
+    <string name="ai_resume_from">Resume (%1$d MB done)</string>
+    <string name="ai_downloading">Downloading AI model… %1$d%%</string>
+    <string name="ai_downloading_open">You can keep browsing. It continues while Dhaal is open, and resumes from where it stopped.</string>
+    <string name="ai_downloading_tor">Through Tor, so it takes longer. You can keep browsing; it resumes from where it stopped.</string>
+    <string name="ai_stop_download">Stop</string>
+    <string name="ai_unavailable">The built-in AI isn\'t available on this phone. Choose "Dhaal AI model" in Settings → AI.</string>
+    <string name="ai_off">Dhaal AI is off.</string>
+    <string name="ai_turn_on">Turn on</string>
+    <string name="ai_settings_note">Everything runs on your phone. Nothing you ask, and no page you read, is sent anywhere.</string>
 </resources>

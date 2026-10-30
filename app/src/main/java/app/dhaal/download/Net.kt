@@ -1,6 +1,7 @@
 package app.dhaal.download
 
 import app.dhaal.DhaalApp
+import app.dhaal.ai.ModelFetchPlan
 import app.dhaal.browser.Vpn
 import app.dhaal.browser.VpnStatus
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,8 @@ data class Origin(val referer: String?, val private: Boolean)
 
 class NetResponse(
     val status: Int,
-    private val headers: Map<String, String>,
+    /** Every response header (the last value of each). */
+    val headers: Map<String, String>,
     val body: InputStream,
     /** The address after redirects (playlists are relative to it). */
     val url: String,
@@ -88,11 +90,22 @@ object Net {
         return vpn.enabled
     }
 
-    /** GET [url] (a part of it with [range]); the caller closes the answer. */
-    suspend fun open(url: String, origin: Origin, range: LongRange? = null, onWait: () -> Unit = {}): NetResponse {
+    /**
+     * What one request looks like beyond its address: the method, extra headers, a body (POST),
+     * and [anonymous] = without the browser's cookies (the YouTube extractor speaks for itself).
+     */
+    class Spec(
+        val method: String = "GET",
+        val headers: Map<String, String> = emptyMap(),
+        val body: ByteArray? = null,
+        val anonymous: Boolean = false,
+    )
+
+    /** GET [url] (a part of it with [range]; `n..Long.MAX_VALUE` asks for everything after n); the caller closes the answer. */
+    suspend fun open(url: String, origin: Origin, range: LongRange? = null, onWait: () -> Unit = {}, spec: Spec = Spec()): NetResponse {
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) throw SaveException("This address can't be saved")
         return try {
-            if (route(onWait)) withContext(Dispatchers.IO) { socks(url, origin, range) } else gecko(url, origin, range)
+            if (route(onWait)) withContext(Dispatchers.IO) { socks(url, origin, range, spec) } else gecko(url, origin, range, spec)
         } catch (e: SaveException) {
             throw e
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -144,11 +157,14 @@ object Net {
 
     // ---- the engine (VPN off) ----------------------------------------------------------------
 
-    private suspend fun gecko(url: String, origin: Origin, range: LongRange?): NetResponse {
-        val b = WebRequest.Builder(url).method("GET").cacheMode(WebRequest.CACHE_MODE_NO_STORE)
+    private suspend fun gecko(url: String, origin: Origin, range: LongRange?, spec: Spec): NetResponse {
+        val b = WebRequest.Builder(url).method(spec.method).cacheMode(WebRequest.CACHE_MODE_NO_STORE)
         origin.referer?.takeIf { it.startsWith("http") }?.let { b.referrer(it) }
-        range?.let { b.header("Range", "bytes=${it.first}-${it.last}") }
-        val flags = if (origin.private) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE
+        range?.let { b.header("Range", ModelFetchPlan.rangeHeader(it)) }
+        spec.headers.forEach { (k, v) -> b.header(k, v) }
+        spec.body?.let { b.body(java.nio.ByteBuffer.allocateDirect(it.size).put(it).also { buf -> buf.flip() }) }
+        var flags = if (origin.private) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE
+        if (spec.anonymous) flags = flags or GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS
         // GeckoResult answers on the thread that asked, which must have a Looper: ask from main.
         val r = withContext(Dispatchers.Main) { executor.fetch(b.build(), flags).await() }
         r.setReadTimeoutMillis(60_000)
@@ -164,7 +180,7 @@ object Net {
 
     private val torProxy get() = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", Vpn.SOCKS_PORT))
 
-    private fun socks(start: String, origin: Origin, range: LongRange?): NetResponse {
+    private fun socks(start: String, origin: Origin, range: LongRange?, spec: Spec): NetResponse {
         var url = start
         repeat(10) {
             val u = URL(url)
@@ -173,11 +189,14 @@ object Net {
             c.instanceFollowRedirects = false // followed here, so each hop stays an http(s) address
             c.connectTimeout = 60_000
             c.readTimeout = 60_000
+            c.requestMethod = spec.method
             c.setRequestProperty("User-Agent", GeckoSession.getDefaultUserAgent())
             // Sizes and ranges count real bytes: no transparent gzip.
             c.setRequestProperty("Accept-Encoding", "identity")
             origin.referer?.takeIf { it.startsWith("http") }?.let { c.setRequestProperty("Referer", it) }
-            range?.let { c.setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
+            range?.let { c.setRequestProperty("Range", ModelFetchPlan.rangeHeader(it)) }
+            spec.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            spec.body?.let { body -> c.doOutput = true; c.outputStream.use { it.write(body) } }
             val code = c.responseCode
             val location = c.getHeaderField("Location")
             if (code in 300..399 && location != null) {

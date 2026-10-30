@@ -13,20 +13,31 @@ enum class MediaKind {
     Hls,
     /** A DASH stream (.mpd): pieces again, often picture and sound apart. */
     Dash,
+    /** A YouTube video: picture and sound as two plain files from the extractor, joined on the phone. */
+    YouTube,
 }
 
 /** One choice of picture size in a stream ("720p · ~85 MB"). */
 data class Quality(
-    /** The variant playlist (HLS) or the representation id (DASH). */
+    /** The variant playlist (HLS), the representation id (DASH), or "720p" / a sound track's name (YouTube). */
     val id: String,
     val height: Int,
     val bandwidth: Long,
     /** Rough size in bytes from the bit rate and the length (0 = unknown). */
     val estimate: Long = 0,
+    /** YouTube: the stream's own address, the silent picture's sound to join to it, and the file type. */
+    val url: String? = null,
+    val url2: String? = null,
+    val ext: String? = null,
+    /** YouTube: the exact bytes of [url] and of [url2] (0 = unknown). */
+    val size: Long = 0,
+    val size2: Long = 0,
+    /** A name to show instead of the one built from [height] / [bandwidth]. */
+    val name: String? = null,
 ) {
     val label: String
-        get() = (if (height > 0) "${height}p" else "${bandwidth / 1000} kbps") +
-            (if (estimate > 0) " · ~" + MediaTypes.size(estimate) else "")
+        get() = name ?: ((if (height > 0) "${height}p" else "${bandwidth / 1000} kbps") +
+            (if (estimate > 0) " · ~" + MediaTypes.size(estimate) else ""))
 }
 
 /** Something on a page that can be saved. */
@@ -48,6 +59,8 @@ data class FoundMedia(
     val live: Boolean = false,
     /** Picture sizes of a stream, best first. */
     val qualities: List<Quality> = emptyList(),
+    /** Sound tracks on their own (YouTube), highest bit rate first. */
+    val audioQualities: List<Quality> = emptyList(),
 )
 
 object MediaTypes {
@@ -186,7 +199,7 @@ object MediaTypes {
         return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
     }
 
-    /** Sites whose own videos we can't save (they hide them behind their own scrambled player). */
+    /** YouTube and its video servers: its pages go through the extractor (YouTube.kt), its chunks are never offered alone. */
     fun isYoutube(url: String): Boolean {
         val host = url.substringAfter("://", "").substringBefore('/').substringBefore(':').lowercase()
         return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" ||

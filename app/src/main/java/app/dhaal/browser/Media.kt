@@ -69,15 +69,17 @@ class TabMedia(val session: GeckoMediaSession) {
  * Dhaal alive meanwhile and shows the controls. Pages that pause themselves when hidden still do.
  */
 object WebMedia {
+    private val arbiter = PlaybackArbiter<Tab>()
     /** The tab whose media the system controls show. */
-    var current: Tab? = null
-        private set
+    val current: Tab? get() = arbiter.current
     private var controller: ListenableFuture<MediaController>? = null
     private var player: WebPlayer? = null
+    private var appContext: Context? = null
 
     fun player(): WebPlayer = player ?: WebPlayer().also { player = it }
 
     fun attach(context: Context, tab: Tab) {
+        appContext = context.applicationContext
         tab.session.mediaSessionDelegate = object : GeckoMediaSession.Delegate {
             override fun onActivated(session: GeckoSession, mediaSession: GeckoMediaSession) {
                 tab.media = TabMedia(mediaSession).apply { title = tab.title }
@@ -86,7 +88,7 @@ object WebMedia {
 
             override fun onDeactivated(session: GeckoSession, mediaSession: GeckoMediaSession) {
                 tab.media = null
-                if (current === tab) release()
+                carryOut(context, arbiter.gone(tab))
             }
 
             override fun onMetadata(session: GeckoSession, mediaSession: GeckoMediaSession, meta: GeckoMediaSession.Metadata) {
@@ -141,31 +143,33 @@ object WebMedia {
 
     private fun changed(context: Context, tab: Tab) {
         val m = tab.media ?: return
-        if (m.playing && current !== tab) {
+        carryOut(context, arbiter.changed(tab, m.playing))
+        if (current === tab) player().refresh()
+    }
+
+    fun closed(tab: Tab) {
+        carryOut(appContext ?: return, arbiter.gone(tab))
+    }
+
+    /** What [PlaybackArbiter] decided, done: pause the other tab, start or end the service. */
+    private fun carryOut(context: Context, effects: List<PlaybackArbiter.Effect<Tab>>) {
+        for (e in effects) when (e) {
             // Another tab started playing: it takes over the controls (and the old one pauses).
-            current?.takeIf { it !== tab }?.media?.session?.pause()
-            current = tab
-        }
-        if (current == null && m.playing) current = tab
-        if (current === tab) {
-            player().refresh()
-            if (controller == null) {
+            is PlaybackArbiter.Effect.PauseOther -> e.tab.media?.session?.pause()
+            PlaybackArbiter.Effect.StartService -> if (controller == null) {
                 // Connecting a controller starts the session service; Media3 then keeps it in the
                 // foreground (with the media notification) while something plays.
                 controller = MediaController.Builder(context, SessionToken(context, ComponentName(context, WebMediaService::class.java))).buildAsync()
             }
+            PlaybackArbiter.Effect.StopService -> {
+                // Nothing is left to control: the notification goes and the service ends, so Dhaal
+                // costs no battery while nothing plays.
+                player?.refresh()
+                controller?.let { MediaController.releaseFuture(it) }
+                controller = null
+                runCatching { context.stopService(Intent(context, WebMediaService::class.java)) }
+            }
         }
-    }
-
-    fun closed(tab: Tab) {
-        if (current === tab) release()
-    }
-
-    private fun release() {
-        current = null
-        player?.refresh()
-        controller?.let { MediaController.releaseFuture(it) }
-        controller = null
     }
 }
 

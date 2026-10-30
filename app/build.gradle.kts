@@ -8,7 +8,12 @@ plugins {
 
 val releaseBuild = gradle.startParameter.taskNames.any { it.contains("Release") }
 
-// Release key lives only on this machine (git-ignored) and in DocumentsDhaal-signing-backup.
+// Release signing: drop `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword;
+// storeFile relative to the project root, e.g. keystore/dhaal-release.jks) next to this file's
+// parent and `assembleRelease` signs with it. Both are git-ignored and live only on the owner's
+// machine (backup: Documents\Dhaal-signing-backup). Without them the release APK is UNSIGNED
+// (`app-release-unsigned.apk`): it cannot be installed until signed, and never pretends to be
+// a release by carrying the debug key.
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -25,8 +30,8 @@ android {
         applicationId = "app.dhaal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     // GeckoView ships native code for every CPU (~90 MB each): one APK per CPU for releases,
@@ -57,7 +62,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -103,6 +108,9 @@ dependencies {
     implementation(libs.mlkit.genai.prompt)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
+    // YouTube: which streams a video has (NewPipeExtractor, GPL-3.0-or-later; see README "Licence").
+    // Its requests go through Dhaal's own network path (download/Net.kt), never a client of its own.
+    implementation(libs.newpipe.extractor)
     // Unit tests for the pure logic (playlists, file names): ./gradlew :app:testDebugUnitTest
     testImplementation(libs.junit)
 }

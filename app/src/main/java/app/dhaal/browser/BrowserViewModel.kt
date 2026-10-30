@@ -476,6 +476,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 // The tracking-protection exception for this site arrives with the location change.
                 tab.trackingPermission = perms.firstOrNull { it.permission == org.mozilla.geckoview.GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
                 tab.shieldsOn = tab.trackingPermission?.value != org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                // Google sign-in (SignInPolicy): tracking protection off for the sign-in pages only,
+                // once, as Firefox's per-site exception; and a word about Tor, once per tab.
+                if (SignInPolicy.relaxShields(url, allowedAlready = !tab.shieldsOn) && tab.trackingPermission != null) {
+                    shields.setTrackingProtection(tab, on = false)
+                }
+                if (SignInPolicy.torNotice(url, vpn.enabled) && !tab.torSignInNoticeShown) {
+                    tab.torSignInNoticeShown = true
+                    events.tryEmit(BrowserEvent.Message(SignInPolicy.TOR_NOTICE))
+                }
                 scheduleSave()
             }
 

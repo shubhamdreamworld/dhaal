@@ -21,6 +21,11 @@ dependencyResolutionManagement {
         maven("https://maven.mozilla.org/maven2/") {
             content { includeGroupByRegex("org\\.mozilla.*") }
         }
+        // NewPipeExtractor (YouTube streams for Save video / audio) is published only on JitPack.
+        maven("https://jitpack.io") {
+            // Also its nanojson fork (group "com.github.TeamNewPipe", capitals): the regex ignores case.
+            content { includeGroupByRegex("(?i)com\\.github\\.teamnewpipe.*") }
+        }
     }
 }
 

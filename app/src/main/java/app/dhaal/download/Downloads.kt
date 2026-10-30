@@ -53,15 +53,25 @@ data class SaveRequest(
     val quality: String? = null,
     /** An ordinary file (not a video or a song): saved under this name, as it is. */
     val fileName: String? = null,
+    /** YouTube: the sound to join to a silent picture ([url]); null when [url] carries its own, or for audio only. */
+    val audioUrl: String? = null,
+    /** YouTube: the file type of [url] ("mp4", "webm", "m4a", "opus"). */
+    val ext: String? = null,
+    /** YouTube: the exact bytes of [url] (0 = unknown), so it can be fetched in pieces. */
+    val size: Long = 0,
+    /** YouTube: the exact bytes of [audioUrl]. */
+    val audioSize: Long = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().put("kind", kind.name).put("url", url).put("audioOnly", audioOnly).put("title", title)
         .put("referer", referer).put("private", private).put("mime", mime).put("quality", quality).put("fileName", fileName)
+        .put("audioUrl", audioUrl).put("ext", ext).put("size", size).put("audioSize", audioSize)
 
     companion object {
         fun fromJson(o: JSONObject) = SaveRequest(
             MediaKind.valueOf(o.getString("kind")), o.getString("url"), o.optBoolean("audioOnly"), o.optString("title"),
             o.optString("referer").ifEmpty { null }, o.optBoolean("private"), o.optString("mime").ifEmpty { null },
             o.optString("quality").ifEmpty { null }, o.optString("fileName").ifEmpty { null },
+            o.optString("audioUrl").ifEmpty { null }, o.optString("ext").ifEmpty { null }, o.optLong("size"), o.optLong("audioSize"),
         )
     }
 }
@@ -107,6 +117,20 @@ object Downloads {
     val active: List<SaveJob> get() = jobs.filter { it.active }
 
     private val listFile get() = File(app.filesDir, "downloads.json")
+    /** Per site: whether "Audio only" was chosen last time (owner, 30 Oct 2026: remember each as a per-site default). */
+    private val modes get() = app.getSharedPreferences("save_modes", Context.MODE_PRIVATE)
+
+    /** The way this site's media was saved last time (true = audio only); null the first time. */
+    fun defaultAudioOnly(pageUrl: String?): Boolean? {
+        val host = YtUrl.host(pageUrl ?: return null).removePrefix("www.").removePrefix("m.")
+        if (host.isEmpty() || !modes.contains(host)) return null
+        return modes.getBoolean(host, false)
+    }
+
+    fun rememberChoice(pageUrl: String?, audioOnly: Boolean) {
+        val host = YtUrl.host(pageUrl ?: return).removePrefix("www.").removePrefix("m.")
+        if (host.isNotEmpty()) modes.edit().putBoolean(host, audioOnly).apply()
+    }
     private val tempDir get() = File(app.externalCacheDir ?: app.cacheDir, "saving").apply { mkdirs() }
 
     fun init(a: DhaalApp) {
@@ -255,6 +279,65 @@ object Downloads {
         MediaKind.File -> saveFile(job, r)
         MediaKind.Hls -> saveHls(job, r)
         MediaKind.Dash -> saveDash(job, r)
+        MediaKind.YouTube -> saveYouTube(job, r)
+    }
+
+    /** YouTube's addresses are bound to the network identity that asked and die after a few hours. */
+    private const val YT_PIECE = 9L shl 20
+
+    /**
+     * A YouTube video: the picture ([SaveRequest.url]) and, when it is silent, its sound
+     * ([SaveRequest.audioUrl]) as two plain files fetched in 9 MB pieces (YouTube slows whole-file
+     * requests), joined on the phone by [Remux]. Audio only: the sound track as .m4a or .weba.
+     * Addresses that expired (a Retry hours later) are resolved again from the page.
+     */
+    private suspend fun saveYouTube(job: SaveJob, r: SaveRequest) {
+        val o = origin(r)
+        var req = r
+        job.message = "Checking the video…"
+        val probe = Net.open(req.url, o, 0L..0L, onWait = waiting(job))
+        running(job)
+        val status = probe.use { it.status }
+        if (status == 403 || status == 410 || status == 404) {
+            job.message = "Reading YouTube again…"
+            req = refreshYouTube(r) ?: throw SaveException("This video is no longer offered in that form. Open the page and save it again.")
+        }
+        val streams = listOfNotNull(req.url to req.size, req.audioUrl?.let { it to req.audioSize })
+        val pieces = streams.map { (url, size) -> ytPieces(url, size) }
+        val files = streams.indices.map { File(tempDir, "${job.id}.$it") }
+        job.total = streams.sumOf { it.second }
+        try {
+            joinAll(job, o, pieces, files)
+            val ext = when (req.ext) { "opus" -> "weba"; null -> if (req.audioOnly) "m4a" else "mp4"; else -> req.ext }
+            extract(job, req, files, video = !req.audioOnly, fallback = files[0] to ext)
+        } finally {
+            files.forEach { it.delete() }
+        }
+    }
+
+    private fun ytPieces(url: String, size: Long): List<Piece> {
+        if (size <= 0) return listOf(Piece(url, null))
+        val out = ArrayList<Piece>()
+        var from = 0L
+        while (from < size) {
+            val to = minOf(from + YT_PIECE, size) - 1
+            out += Piece(url, from..to)
+            from = to + 1
+        }
+        return out
+    }
+
+    /** The same choice (picture size, or sound track) from a fresh extraction; null when it is gone. */
+    private suspend fun refreshYouTube(r: SaveRequest): SaveRequest? {
+        val page = r.referer?.takeIf { YtUrl.isVideoPage(it) } ?: r.url.takeIf { YtUrl.isVideoPage(it) } ?: return null
+        val offer = YouTube.resolve(page, origin(r))
+        return if (r.audioOnly) {
+            val a = offer.audios.firstOrNull { it.label == r.quality } ?: YtPick.defaultAudio(offer) ?: return null
+            r.copy(url = a.audio.url, audioUrl = null, ext = a.ext, size = a.audio.size, audioSize = 0)
+        } else {
+            val v = offer.videos.firstOrNull { "${it.height}p" == r.quality } ?: YtPick.defaultVideo(offer) ?: return null
+            r.copy(url = v.video.url, audioUrl = v.audio?.url, ext = v.ext, size = v.video.size, audioSize = v.audio?.size ?: 0)
+        }
     }
 
     private fun waiting(job: SaveJob): () -> Unit = {

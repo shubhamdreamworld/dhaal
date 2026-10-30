@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Dhaal core",
-  "version": "1.8",
-  "description": "Routes Dhaal's traffic through Tor when the VPN is on, controls video speed and page zoom, finds the videos and music a page plays (for Save video / audio), and reads a page for Dhaal AI when asked.",
+  "version": "1.9",
+  "description": "Routes Dhaal's traffic through Tor when the VPN is on, controls video speed and page zoom, finds the videos and music a page plays (for Save video / audio), and reads a page for Dhaal AI when asked. Its content scripts stay off Google's sign-in pages (browser/SignInPolicy.kt).",
   "browser_specific_settings": {
     "gecko": {
       "id": "core@dhaal.app"
@@ -27,6 +27,11 @@
       "matches": [
         "<all_urls>"
       ],
+      "exclude_matches": [
+        "*://accounts.google.com/*", "*://*.accounts.google.com/*", "*://accounts.youtube.com/*",
+        "*://myaccount.google.com/*", "*://*.myaccount.google.com/*", "*://accounts.google.co.in/*",
+        "*://signin.google.com/*", "*://accountchooser.google.com/*"
+      ],
       "js": [
         "media.js"
       ],
@@ -37,6 +42,11 @@
       "matches": [
         "<all_urls>"
       ],
+      "exclude_matches": [
+        "*://accounts.google.com/*", "*://*.accounts.google.com/*", "*://accounts.youtube.com/*",
+        "*://myaccount.google.com/*", "*://*.myaccount.google.com/*", "*://accounts.google.co.in/*",
+        "*://signin.google.com/*", "*://accountchooser.google.com/*"
+      ],
       "js": [
         "page.js"
       ],
@@ -46,6 +56,11 @@
     {
       "matches": [
         "<all_urls>"
+      ],
+      "exclude_matches": [
+        "*://accounts.google.com/*", "*://*.accounts.google.com/*", "*://accounts.youtube.com/*",
+        "*://myaccount.google.com/*", "*://*.myaccount.google.com/*", "*://accounts.google.co.in/*",
+        "*://signin.google.com/*", "*://accountchooser.google.com/*"
       ],
       "js": [
         "zoom.js"

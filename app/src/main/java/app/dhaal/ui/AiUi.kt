@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,7 +58,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.dhaal.R
 import app.dhaal.ai.AiEngine
 import app.dhaal.ai.AiPrompt
 import app.dhaal.ai.AiPrompts
@@ -79,29 +82,40 @@ fun AiSetup(ai: DhaalAi) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         when (ai.state) {
-            AiState.Checking -> { Text("Checking this phone's AI…"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            AiState.Checking -> { Text(stringResource(R.string.ai_checking)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             AiState.NeedsDownload -> {
+                val partial = if (ai.active == AiEngine.BuiltIn) 0L else ai.partialMb
                 if (ai.active == AiEngine.BuiltIn) {
-                    Text("Your phone has Google's built-in AI (Gemini Nano).", fontWeight = FontWeight.SemiBold)
-                    Text("Android needs to fetch it once. After that it works offline.", color = scheme.onSurfaceVariant)
+                    Text(stringResource(R.string.ai_builtin_title), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.ai_builtin_fetch), color = scheme.onSurfaceVariant)
                 } else {
-                    Text("Get Dhaal's AI model", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "A one-time ${ai.model.mb} MB download (use Wi-Fi). After that, summaries, questions and scam checks run fully on your phone, even offline.",
-                        color = scheme.onSurfaceVariant,
-                    )
+                    Text(stringResource(R.string.ai_get_model), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.ai_get_model_detail, ai.model.mb), color = scheme.onSurfaceVariant)
+                    if (ai.downloadViaTor) Text(stringResource(R.string.ai_download_via_tor), color = scheme.onSurfaceVariant)
+                    if (ai.downloadError.isNotEmpty()) Text(ai.downloadError, color = scheme.error)
                 }
-                Button(onClick = { ai.download() }) { Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("Download") }
+                Button(onClick = { ai.download() }) {
+                    Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp))
+                    Text(if (partial > 0) stringResource(R.string.ai_resume_from, partial) else stringResource(R.string.ai_download))
+                }
             }
             AiState.Downloading -> {
-                Text("Downloading AI model… ${(ai.downloadProgress * 100).toInt()}%", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.ai_downloading, (ai.downloadProgress * 100).toInt()), fontWeight = FontWeight.SemiBold)
                 LinearProgressIndicator(progress = { ai.downloadProgress }, modifier = Modifier.fillMaxWidth())
-                Text("You can keep browsing. It continues in the background.", color = scheme.onSurfaceVariant)
+                if (ai.active == AiEngine.Dhaal) {
+                    Text(
+                        if (ai.downloadViaTor) stringResource(R.string.ai_downloading_tor) else stringResource(R.string.ai_downloading_open),
+                        color = scheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { ai.cancelDownload() }) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ai_stop_download)) }
+                } else {
+                    Text(stringResource(R.string.ai_downloading_open), color = scheme.onSurfaceVariant)
+                }
             }
-            AiState.Unavailable -> Text("The built-in AI isn't available on this phone. Choose \"Dhaal AI model\" in Settings → AI.", color = scheme.onSurfaceVariant)
+            AiState.Unavailable -> Text(stringResource(R.string.ai_unavailable), color = scheme.onSurfaceVariant)
             AiState.Off -> {
-                Text("Dhaal AI is off.", fontWeight = FontWeight.SemiBold)
-                Button(onClick = { ai.choose(AiEngine.Auto) }) { Text("Turn on") }
+                Text(stringResource(R.string.ai_off), fontWeight = FontWeight.SemiBold)
+                Button(onClick = { ai.choose(AiEngine.Auto) }) { Text(stringResource(R.string.ai_turn_on)) }
             }
             AiState.Ready -> Unit
         }
@@ -113,7 +127,7 @@ fun AiSetup(ai: DhaalAi) {
 fun AiSettings(ai: DhaalAi) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Everything runs on your phone. Nothing you ask, and no page you read, is sent anywhere.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        Text(stringResource(R.string.ai_settings_note), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         val builtIn = when (ai.builtInStatus) {
             null -> "checking…"
             com.google.mlkit.genai.common.FeatureStatus.UNAVAILABLE -> "not on this phone"
@@ -154,7 +168,7 @@ fun AiSettings(ai: DhaalAi) {
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                         )
                     }
-                    if (size > 0) androidx.compose.material3.TextButton(onClick = { ai.deleteModel(m) }) { Text("Delete") }
+                    if (size > 0) TextButton(onClick = { ai.deleteModel(m) }) { Text("Delete") }
                 }
             }
         }

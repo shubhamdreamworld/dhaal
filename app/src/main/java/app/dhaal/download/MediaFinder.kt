@@ -19,6 +19,8 @@ data class PageMedia(
     val youtube: Boolean,
     /** The core extension answered (false = Dhaal is still starting, or the page is Dhaal's own). */
     val answered: Boolean,
+    /** A YouTube video page whose streams could not be read: why, for the sheet. */
+    val youtubeError: String? = null,
 )
 
 /**
@@ -37,8 +39,9 @@ object MediaFinder {
     private fun strip(u: String) = u.substringBefore('#')
 
     suspend fun find(tab: Tab, extraSrc: String? = null): PageMedia {
-        val answer = CoreLink.ask(JSONObject().put("type", "media?").put("url", tab.url), 6000)
         val youtube = MediaTypes.isYoutube(tab.url)
+        if (youtube && YtUrl.isVideoPage(tab.url)) return findYouTube(tab)
+        val answer = CoreLink.ask(JSONObject().put("type", "media?").put("url", tab.url), 6000)
         val raws = ArrayList<Raw>()
         var drm = false
         var blob = false
@@ -112,6 +115,29 @@ object MediaFinder {
         return PageMedia(items, drm, blob && !streamFound, youtube, answer != null && answer.optBoolean("found"))
     }
 
+    /** A YouTube video page: one entry, its picture sizes and sound tracks from the extractor ([YouTube]). */
+    private suspend fun findYouTube(tab: Tab): PageMedia {
+        val offer = try {
+            YouTube.resolve(tab.url, Origin(tab.url, tab.private))
+        } catch (e: SaveException) {
+            return PageMedia(emptyList(), protected = false, hiddenPlayer = false, youtube = true, answered = true, youtubeError = e.message)
+        }
+        val id = YtUrl.videoId(tab.url)!!
+        val videos = offer.videos.map { v ->
+            Quality("${v.height}p", v.height, v.video.bitrate.toLong(), v.size, url = v.video.url, url2 = v.audio?.url, ext = v.ext, size = v.video.size, size2 = v.audio?.size ?: 0, name = v.label)
+        }
+        val audios = offer.audios.map { a ->
+            Quality(a.label, 0, a.audio.bitrate.toLong(), a.audio.size, url = a.audio.url, ext = a.ext, size = a.audio.size, name = a.label)
+        }
+        val best = videos.firstOrNull()
+        val item = FoundMedia(
+            url = YtUrl.watchUrl(id), kind = MediaKind.YouTube, audio = videos.isEmpty(), mime = null,
+            size = best?.estimate ?: 0, height = best?.height ?: 0, durationSec = offer.durationSec,
+            title = offer.title.ifBlank { tab.title }, qualities = videos, audioQualities = audios,
+        )
+        return PageMedia(listOf(item), protected = false, hiddenPlayer = false, youtube = true, answered = true)
+    }
+
     /** Reads a stream's playlist: its qualities, protected, live; master playlists name their parts in [parts]. */
     private suspend fun describe(s: FoundMedia, origin: Origin, parts: MutableSet<String>): FoundMedia {
         val (text, base) = Net.text(s.url, origin, max = 4 shl 20)
@@ -143,7 +169,7 @@ object MediaFinder {
                     qualities = videos.distinctBy { it.height }.map { Quality(it.id, it.height, it.bandwidth, ((it.bandwidth + audioBits) / 8 * dur).toLong()) },
                 )
             }
-            MediaKind.File -> s
+            MediaKind.File, MediaKind.YouTube -> s
         }
     }
 }

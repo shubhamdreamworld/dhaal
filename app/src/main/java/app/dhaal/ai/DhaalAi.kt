@@ -1,8 +1,12 @@
 package app.dhaal.ai
 
-import android.app.DownloadManager
 import android.content.Context
-import android.net.Uri
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import app.dhaal.DhaalApp
+import app.dhaal.download.DownloadService
+import app.dhaal.download.Downloads
+import kotlinx.coroutines.CancellationException
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -129,16 +133,30 @@ class DhaalAi(private val context: Context) {
                     FeatureStatus.DOWNLOADABLE -> AiState.NeedsDownload
                     else -> AiState.Unavailable
                 }
-                else -> when {
-                    modelFile.length() > MIN_MODEL_BYTES -> AiState.Ready
-                    sp.getLong("downloadId", -1) >= 0 -> { watchDownload(); AiState.Downloading }
-                    else -> AiState.NeedsDownload
+                else -> {
+                    dropLegacyDownload()
+                    when {
+                        modelFile.length() > MIN_MODEL_BYTES -> AiState.Ready
+                        downloadJob?.isActive == true -> AiState.Downloading
+                        else -> AiState.NeedsDownload
+                    }
                 }
             }
         }
     }
 
     // ---- getting the model -----------------------------------------------------------------
+
+    /** Why the last model download stopped, for the setup card; empty when it did not fail. */
+    var downloadError by mutableStateOf("")
+        private set
+    private var downloadJob: Job? = null
+
+    /** Bytes of a download that stopped part-way (0 = none), so the button can say "Resume". */
+    val partialMb: Long get() = ModelDownload.partBytes(modelDir, model) / 1_048_576
+
+    /** The VPN is on, so the model would come through Tor (slower; nothing leaves outside it). */
+    val downloadViaTor: Boolean get() = (context.applicationContext as DhaalApp).vpn.enabled
 
     /** Built-in: asks Android to fetch Gemini Nano. Dhaal: downloads the model file once. */
     fun download() {
@@ -160,58 +178,52 @@ class DhaalAi(private val context: Context) {
                 }.onFailure { state = AiState.NeedsDownload }
             }
             AiEngine.Dhaal -> {
-                if (sp.getLong("downloadId", -1) >= 0) return
-                sp.edit { putString("downloadFile", model.file) }
-                val req = DownloadManager.Request(Uri.parse(model.url))
-                    .setTitle("Dhaal AI model")
-                    .setDescription("One-time download, then AI works offline")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                    .setDestinationUri(Uri.fromFile(File(modelDir, "${model.file}.part")))
-                val id = context.getSystemService(DownloadManager::class.java).enqueue(req)
-                sp.edit { putLong("downloadId", id) }
+                // Through Dhaal's own network path (the engine, or Tor when the VPN is on), never
+                // Android's DownloadManager, which would fetch outside Tor: see ModelDownload.
+                if (downloadJob?.isActive == true || ModelDownload.active) return
+                val app = context.applicationContext as DhaalApp
+                Downloads.init(app)
+                downloadError = ""
+                downloadProgress = 0f
                 state = AiState.Downloading
-                watchDownload()
+                val m = model
+                downloadJob = scope.launch {
+                    runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
+                    val watch = launch { while (true) { downloadProgress = ModelDownload.progress; delay(500) } }
+                    try {
+                        withContext(Dispatchers.IO) { ModelDownload.fetch(m, modelDir, MIN_MODEL_BYTES) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        downloadError = e.message ?: "The download failed. Tap Resume to carry on."
+                    } finally {
+                        watch.cancel()
+                        if (m == model) state = if (modelFile.length() > MIN_MODEL_BYTES) AiState.Ready else AiState.NeedsDownload
+                    }
+                }
             }
             else -> Unit
         }
     }
 
-    private var watching = false
-    private fun watchDownload() {
-        if (watching) return
-        watching = true
-        scope.launch {
-            val dm = context.getSystemService(DownloadManager::class.java)
-            while (true) {
-                val id = sp.getLong("downloadId", -1)
-                if (id < 0) break
-                val (status, done, total) = withContext(Dispatchers.IO) {
-                    dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
-                        if (!c.moveToFirst()) Triple(DownloadManager.STATUS_FAILED, 0L, 1L)
-                        else Triple(
-                            c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
-                            c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
-                            c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(1),
-                        )
-                    } ?: Triple(DownloadManager.STATUS_FAILED, 0L, 1L)
-                }
-                downloadProgress = done.toFloat() / total
-                if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    val name = sp.getString("downloadFile", null) ?: model.file
-                    withContext(Dispatchers.IO) { File(modelDir, "$name.part").renameTo(File(modelDir, name)) }
-                    state = if (modelFile.length() > MIN_MODEL_BYTES) AiState.Ready else AiState.NeedsDownload
-                    sp.edit { remove("downloadId") }
-                    break
-                }
-                if (status == DownloadManager.STATUS_FAILED) {
-                    sp.edit { remove("downloadId") }
-                    state = AiState.NeedsDownload
-                    break
-                }
-                delay(1000)
-            }
-            watching = false
-        }
+    /** Stops the running download; what is on disk stays, and the button turns into "Resume". */
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        downloadError = ""
+        if (state == AiState.Downloading) state = AiState.NeedsDownload
+    }
+
+    /**
+     * Versions up to 0.1.0 handed the model to Android's DownloadManager (`downloadId` in the
+     * prefs). Any such download is cancelled, not watched: it ran outside the VPN. The part file
+     * it left behind is the same `<name>.part` the new path resumes from, so nothing is lost.
+     */
+    private fun dropLegacyDownload() {
+        val id = sp.getLong("downloadId", -1)
+        if (id < 0) return
+        runCatching { context.getSystemService(android.app.DownloadManager::class.java)?.remove(id) }
+        sp.edit { remove("downloadId"); remove("downloadFile") }
     }
 
     fun deleteModel() = deleteModel(model)

@@ -41,6 +41,8 @@ class Tab(
     var thumbnail by mutableStateOf<Bitmap?>(null)
     var desktopMode by mutableStateOf(false)
     var fullscreen by mutableStateOf(false)
+    /** The "Google often refuses sign-in over Tor" notice was shown in this tab (SignInPolicy). */
+    var torSignInNoticeShown = false
     /**
      * The picture size of the video shown full screen, as the page itself measures it (media.js;
      * 0 = not known yet). Gecko's own full-screen report often has no size (the site puts its

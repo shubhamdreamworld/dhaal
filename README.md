@@ -1,17 +1,130 @@
-# Dhaal Browser (preview 0.1)
+# Dhaal Browser (0.2.0)
 
-Android privacy browser on GeckoView (the Firefox engine) with uBlock Origin built in.
-See docs/DESIGN_AND_ROADMAP.md for the research, technology choices and roadmap.
+Android privacy browser on GeckoView (the Firefox engine) with uBlock Origin built in, one-tap
+Tor, on-device AI, video tools, background play, a reader and a library.
+See `docs/DESIGN_AND_ROADMAP.md` for the research, technology choices and roadmap, and
+`WORKLOG.md` for the state of the work and the device test plan.
 
-Done: tabs + private tabs, bottom address bar with swipe-to-switch, search engine choice,
+**Done:** tabs + private tabs, bottom address bar with swipe-to-switch, search engine choice,
 history, bookmarks, find in page, desktop mode, downloads, site info, permission prompts,
 Shields (uBlock Origin + strict tracking protection, per-site switch, blocked counts),
-privacy lock-down (no telemetry or background connections), app lock (PIN + fingerprint).
-Next: video (phase 3), VPN (Tor / WireGuard, phase 3b).
+privacy lock-down, app lock (PIN + fingerprint), full-screen video with gestures, PiP,
+background play with media controls, one-tap Tor VPN (Direct → obfs4 → Snowflake, kill switch,
+exit country), on-device AI (Gemini Nano or a downloaded model), app mode, Reader view and
+Library (EPUB, PDF, MOBI/AZW3, FB2, CBZ, TXT; free catalogs; read aloud), Save video / audio
+(plain files, HLS, DASH and YouTube; audio only; Movies/Dhaal and Music/Dhaal).
 
-Build: `JAVA_HOME=/d/tools/jdk17 ./gradlew :app:assembleDebug` (needs SDK platform 37.2).
-Reader: menu → Reader view and Library (EPUB, PDF, MOBI/AZW3, FB2, CBZ, TXT; free catalogs; read aloud).
+**Build:** `./gradlew :app:assembleDebug` (JDK 17, SDK platform 37.2). Unit tests:
+`./gradlew :app:testDebugUnitTest`. Release: see "Release signing" below.
 
-Licence: GPLv3 (bundles uBlock Origin, GPLv3). GeckoView is MPL-2.0. The reader bundles foliate-js (MIT),
-pdf.js (Apache-2.0), zip.js (BSD-3-Clause), fflate (MIT) and Readability (Apache-2.0): see
-app/src/main/assets/reader/licenses/NOTICE.txt.
+## What touches the internet
+
+Dhaal is a browser, so it fetches the pages you open, through Tor when the VPN is on. Beyond
+that, this is everything in the app that can make a connection, from the merged
+`AndroidManifest.xml` and a read of every network call in the code (30 Oct 2026):
+
+| What | When | Where |
+|---|---|---|
+| Pages, their media, downloads | As you browse | The sites you open; with the VPN on, through Tor's SOCKS port and the kill switch (`download/Net.kt`, the core extension) |
+| **AI model download** (✦ → Download) | Only when you tap it | Hugging Face (`litert-community`), through Dhaal's own network path: the engine, or **Tor when the VPN is on** (`ai/ModelDownload.kt`). Resumes; never Android's DownloadManager, which would have gone outside Tor |
+| **Gemini Nano** (phones that have it) | Android's AICore fetches it when you ask | Google, via Play services; Dhaal only asks AICore whether it is ready |
+| **YouTube** (Save video / audio on a video page) | Only when you open the sheet on a YouTube video | YouTube's own API, as its apps use it, through NewPipeExtractor; every request goes through `Net` (anonymous: no cookies; Tor when the VPN is on) |
+| **Tor** | While the VPN is on | The Tor network; obfs4 bridges from `assets/tor/builtin-bridges.json`; Snowflake's broker |
+| GeckoView | Never on its own | Telemetry, remote settings, Safe Browsing (off unless you turn it on), add-on updates and the GMP (Widevine) download are off in `PrivacyLockdown` (`user.js`) |
+
+No account, no telemetry of ours, no crash reporting, no analytics library, no background
+connection to anyone.
+
+**Permissions in the merged manifest** (debug build, 30 Oct 2026): `INTERNET` and
+`ACCESS_NETWORK_STATE` (Dhaal's own, also declared by GeckoView), `FOREGROUND_SERVICE` with
+`MEDIA_PLAYBACK` (background play) and `DATA_SYNC` (downloads), `POST_NOTIFICATIONS`,
+`WRITE_EXTERNAL_STORAGE` up to Android 9 (Movies/Music/Downloads folders), plus three that
+libraries add and the site page does not list because Android never asks the user for them:
+`WAKE_LOCK` and `MODIFY_AUDIO_SETTINGS` (Media3 / GeckoView, for playback with the screen off)
+and `USE_BIOMETRIC` / `USE_FINGERPRINT` (androidx.biometric, the app lock).
+
+**Google's logging transport.** The release dependency tree
+(`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`) contains
+`com.google.android.datatransport:transport-{api,runtime,backend-cct}` ("Firelog"), pulled in
+by `com.google.mlkit:genai-prompt` (the Gemini Nano client) and `com.google.mlkit:common`. It is
+how ML Kit reports its own usage to Google when Play services is present; Dhaal never calls it.
+It is not excluded from the build: the ML Kit client references it at start-up, so an
+`exclude group` compiles but can crash the built-in AI on first use, and that cannot be verified
+without a phone. Removing it for good means dropping the Gemini Nano tier (Dhaal's own
+downloaded model needs none of it); the owner's call. MediaPipe (`tasks-genai`) carries no such
+transport.
+
+## Save video / audio
+
+Menu → Save video / audio (or the badge in the address bar, or a long press on a video):
+
+- Plain files (`<video>`/`<audio>`, links, `og:video`), HLS (`.m3u8`, pieces joined, AES-128
+  decrypted) and DASH (`.mpd`, picture and sound joined on the phone by `MediaMuxer`) are found
+  by the core extension and saved through `Net` (`download/`).
+- **YouTube** (watch, Shorts, youtu.be, music.youtube.com): the streams come from
+  **NewPipeExtractor** (`download/YouTube.kt`). The sheet offers **Video** with the picture sizes
+  on offer (360p … 1080p60 …; MP4 preferred, a silent picture joined to the best sound of the
+  same container on the phone) and **Audio only** with every sound track, highest bit rate first
+  (M4A/AAC or Opus, saved as `.m4a` / `.weba`). Files are fetched in 9 MB pieces (YouTube slows
+  whole-file requests); an expired address (a Retry hours later) is resolved again. Live streams,
+  members-only and age-restricted videos are refused with a reason.
+- Videos go to **Movies/Dhaal**, music to **Music/Dhaal**, other files to Downloads/Dhaal
+  (MediaStore; Android 8–9 use the folders directly). Dhaal remembers, per site, whether you
+  chose Video or Audio only last time and makes that the filled button.
+- YouTube changes its player often. When YouTube downloads stop working, the first thing to try
+  is a newer `newpipeExtractor` in `gradle/libs.versions.toml`.
+
+## Signing in to Google and YouTube
+
+Checked 30 Oct 2026 against the usual reasons Google refuses a browser ("This browser or app
+may not be secure", `disallowed_useragent`, a loop back to the sign-in page):
+
+- **User-Agent:** Dhaal never sets one. Every tab sends GeckoView's own string, identical to
+  Firefox for Android's (`Mozilla/5.0 (Android 13; Mobile; rv:158.0) Gecko/158.0 Firefox/158.0`);
+  "Desktop mode" switches to Gecko's desktop string for that tab. The same UA reaches
+  accounts.google.com, youtube.com and googlevideo.
+- **Cookies:** first-party cookies plus Total Cookie Protection
+  (`ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS`), the setting Firefox strict mode uses and Google's
+  redirect chain is built for; Gecko's redirect heuristic grants the storage the sign-in hops
+  need. Cookies persist across restarts unless Settings → "Clear data when closing Dhaal" is on.
+- **Scripts and fingerprinting:** no `resistFingerprinting`, no `webdriver`, HTTPS-only. uBlock
+  Origin runs its stock lists (they do not block `accounts.google.com`, `apis.google.com`,
+  `ssl.gstatic.com`, `googleapis.com`); the tracking-protection "content" category that blocked
+  `gstatic.com` was dropped on 23 Oct 2026.
+- **What 0.2.0 adds** (`browser/SignInPolicy.kt`, unit-tested): on the sign-in pages only
+  (accounts.google.com and its country domains, accounts.youtube.com, myaccount.google.com,
+  youtube.com/signin) Gecko's tracking protection is switched off as a per-site exception, like
+  tapping the shield off there, and Dhaal's own content scripts (media.js, zoom.js, page.js) are
+  kept off those pages (`exclude_matches`), so Google's page finds a browser nothing has touched.
+  YouTube itself keeps its ad and tracker blocking.
+- **Tor:** Google often refuses or loops a sign-in that arrives from a Tor exit. With the VPN on,
+  Dhaal says so once per tab on the sign-in page instead of failing silently; sign in with the
+  VPN off, then turn it back on — the session cookies stay.
+
+## Background play
+
+A tab that played media keeps playing with the screen off or Dhaal in the background: Gecko is
+told not to suspend media in inactive sessions, the core extension (`media.js`) tells the
+playing tab it is still visible and swallows the page's `visibilitychange`/`blur`, and a
+Media3 `MediaSessionService` (`browser/Media.kt`, `WebMediaService`) holds a foreground
+`mediaPlayback` service with the notification (title, play/pause, seek, close), lock-screen,
+headset and Bluetooth buttons. `PlaybackArbiter` decides which tab owns the controls and ends
+the service as soon as nothing is left to control, so Dhaal costs no battery when nothing plays.
+
+## Release signing
+
+Drop `keystore.properties` (keys `storeFile`, `storePassword`, `keyAlias`, `keyPassword`;
+`storeFile` relative to the project root, e.g. `keystore/dhaal-release.jks`) in the project
+root and `./gradlew :app:assembleRelease` produces signed per-ABI APKs. Both files are
+git-ignored and live only on the owner's machine (backup: `Documents\Dhaal-signing-backup`).
+Without them the release APKs are **unsigned** (`app-<abi>-release-unsigned.apk`): they cannot
+be installed until signed with that key, and they never carry the debug key by mistake.
+`./gradlew :app:lintVitalRelease` must pass before a release.
+
+## Licence
+
+GPLv3. Dhaal bundles uBlock Origin (GPLv3) and uses NewPipeExtractor (GPL-3.0-or-later) for
+YouTube, so the whole app is distributed under the GPL: every release of the APK must come
+with its source (`git archive`) or a link to it. GeckoView is MPL-2.0. The reader bundles
+foliate-js (MIT), pdf.js (Apache-2.0), zip.js (BSD-3-Clause), fflate (MIT) and Readability
+(Apache-2.0): see `app/src/main/assets/reader/licenses/NOTICE.txt`.
