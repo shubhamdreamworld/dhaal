@@ -1,6 +1,6 @@
 # Dhaal — work log (handoff notes)
 
-Last updated: 2026-10-30 (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026" below). Written so another agent or Claude account can continue.
+Last updated: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so another agent or Claude account can continue.
 Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
 
 ## What Dhaal is
@@ -270,6 +270,79 @@ See `CHANGELOG.md` 0.2.0 (Privacy) and README "What touches the internet".
   try, in order: (a) toggle the shield off on youtube.com too, (b) Settings → clear youtube.com +
   google.com data, then retry, (c) a private tab (fresh cookies), (d) `about:config`-style check of
   `network.cookie.cookieBehavior` in a debug build (expect 5).
+
+## 30 Oct 2026 (evening) — 0.2.1: YouTube "The site refused" on the owner's phone
+
+First field report, minutes after 0.2.0 went on the owner's Motorola Edge 70 Pro (wireless adb
+172.31.55.212:37175): a public Bhojpuri music video ("#Video - #Pawan Singh - राजाजी के दिलवा…",
+`cQM55aOrZCg`), Save → Video, Downloads: "The site refused (the link may have expired)…" — the
+401/403 text of `Net.httpError`, i.e. the probe got 403, `refreshYouTube` re-resolved, and the
+pieces got 403 again on the fresh address. Phone state at the time (lead's dumpsys): VPN off, no
+Wi-Fi internet, Jio LTE `ccmni1` with one global IPv6 (`2401:4900:…`), **no IPv4 and no CLAT**
+(`ip -o addr` later confirmed: no `v4-ccmni1`), so Tor and an IPv4/IPv6 family mix between the
+API call and the download are both ruled out (Gecko could only use IPv6 for both). Dhaal logged
+nothing (the failure only reached the UI) — fixed below.
+
+**What the library does (read from the 0.26.5 sources jar on JitPack):** `onFetchPage` asks the
+ANDROID client through `reel/reel_item_watch` (no PoToken needed), then IOS (off by default),
+then VISIONOS, then WEB for metadata only; `getItags` merges ANDROID → VISIONOS → IOS with
+`containSimilarStream` dedup, so for this video itag 18 came from `c=ANDROID` and every other
+itag from `c=VISIONOS`. Mobile-client URLs carry no `n` throttling parameter (that is a WEB thing),
+so Rhino/`n` is not the cause; the release dex still keeps Rhino and `YoutubeJavaScriptPlayerManager`
+whole. URLs carry `ip=<address YouTube saw>`, `expire=`, `c=`, `cpn=`.
+
+**Harness (`YtLiveHarnessTest`, `-Pdhaal.live=1`, JVM `HttpURLConnection`):** its search picked,
+by luck, the owner's very video. Status for the first byte, per shape (two runs, campus Wi-Fi, IPv4):
+
+| stream | itag | client | NewPipe (POST, &range=) | Client UA GET | Desktop UA GET | 0.2.0 (Firefox-Android UA + Referer) |
+|---|---|---|---|---|---|---|
+| video 1080p | 137 | VISIONOS | 200 | 206 | 206 | 206 |
+| its sound | 140 | VISIONOS | 200 | 206 | 206 | 206 |
+| video 144p | 160 | VISIONOS | 200 | 206 | 206 | 206 |
+| audio Opus | 251 | VISIONOS | 200 | 206 | 206 | 206 |
+
+So from here nothing is refused, 0.2.0's shape included: **the phone's refusal could not be
+reproduced from the PC**, and the phone's shell has no HTTP client (toybox only) while the owner
+was using it, so no probe was run from the Jio side. Most likely remaining causes: the Jio-side
+googlevideo edge (Google Global Cache inside the ISP) being stricter about the request shape
+than the public edge, or the request Gecko builds (headers it adds that `HttpURLConnection`
+doesn't) — both addressed by sending the field-proven shape and logging the answer.
+
+**Fix (commit on `master`):**
+- `download/YtFetch.kt` (pure Kotlin, `YtFetchTest` 9 tests): `client()`, `boundIp()`, `itag()`,
+  `host()`, `userAgent(client)` (0.26.5's strings), `Style` {NewPipe, Client, Desktop, Browser},
+  `ORDER`, `shape(url, range, style, rn)`, `accepted()`, `expectedBytes()`, `logLine()`,
+  `refusedMessage(status, url, viaTor, retried)`.
+- `Downloads.saveYouTube`: `Origin(null, private)` (no referrer, `anonymous` = no cookies);
+  `probeYouTube` tries each `Style` on a one-byte request and keeps the first accepted (a shape the
+  engine cannot send is skipped, not fatal); all refused → `refreshYouTube` once → probe again →
+  `YtFetch.refusedMessage` with the real status and host, the Tor sentence when the VPN is on.
+  `Piece` carries `yt`/`rn`/`page`; `fetchPiece` shapes YouTube pieces through `ytOpen`, does not
+  skip for a 200 that answered an `&range=` request, and refetches a piece whose length is not the
+  one asked for. `Log.i/w("Dhaal.yt", …)` per request; `YouTube.resolve` logs streams/clients/`ip=`;
+  `Net.open` logs the exception class when the engine cannot make a request (`Dhaal.net`).
+- Lint: `lintDebug` had 6 pre-existing errors (NewApi in `Store.collection`, WrongConstant on the
+  Gecko fetch flags, RestrictedApi on `ReaderActivity.dispatchKeyEvent`, ContextCastToActivity in
+  `VideoOverlay`); fixed with `@RequiresApi(Q)`, two targeted `@SuppressLint`s and
+  `LocalActivity.current`. Now 0 errors / 37 warnings; `lintVitalRelease` passes.
+- 72 unit tests pass (1 skipped: the live harness without the property).
+- **Release 0.2.1 / versionCode 3**, same key as 0.2.0 (cert SHA-256 `1989de64…`), built with
+  `./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx2g :app:assembleRelease`:
+  `release/Dhaal-v0.2.1-arm64-v8a.apk` 126,743,682 B `f4cb9600cffb955bddca93ce1d848b593a695eea787d8fa74d73fe8675370e32`;
+  `armeabi-v7a` 122,985,824 B `b69e734f…`; `x86_64` 133,924,747 B `20f29ee3…` (`.sha256` files
+  committed, APKs git-ignored). **Installed on the owner's phone** with `adb install -r` over 0.2.0
+  (the UI was not touched).
+
+**To read the next report:** `adb -s 172.31.55.212:37175 logcat -s Dhaal.yt Dhaal.net Dhaal` while
+the owner retries the same video. Expect `resolved cQM55aOrZCg: 20 streams, clients=[ANDROID,
+VISIONOS], ip=2401:…` then `probe itag=137 c=VISIONOS … style=NewPipe … -> 200` and `piece …` lines.
+If every `probe … style=…` line ends in 403: the refusal is per network/IP (the `ip=` and `host=`
+fields show which edge), not per request shape → next steps are (a) fetching the IOS client too
+(`YoutubeStreamExtractor.setFetchIosClient(true)`) and keeping one URL per client so a refused
+client can be swapped, (b) a PoToken provider (NewPipe's `potoken` package runs YouTube's
+BotGuard JS in a WebView — Dhaal has Gecko), (c) testing on Wi-Fi vs LTE to confirm it is the
+Jio edge. If a `Dhaal.net … failed:` line appears instead, Gecko refused to send a header of that
+shape (then the next shape is tried; the line says which).
 
 ### Device test plan (owner's phone; nothing below has been run)
 

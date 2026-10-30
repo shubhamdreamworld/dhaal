@@ -30,8 +30,8 @@ android {
         applicationId = "app.dhaal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
     }
 
     // GeckoView ships native code for every CPU (~90 MB each): one APK per CPU for releases,
@@ -82,6 +82,12 @@ android {
     packaging {
         // GeckoView keeps its libraries compressed in the APK and extracts them itself.
         jniLibs { useLegacyPackaging = true }
+    }
+    testOptions {
+        // `./gradlew :app:testDebugUnitTest -Pdhaal.live=1 --tests '*YtLive*'` runs the live
+        // YouTube harness (YtLiveHarnessTest), which talks to YouTube; without the property it
+        // is skipped and the normal test run touches no network.
+        unitTests.all { test -> test.systemProperty("dhaal.live", (project.findProperty("dhaal.live") ?: "").toString()) }
     }
 }
 

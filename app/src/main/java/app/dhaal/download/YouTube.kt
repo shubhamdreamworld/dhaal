@@ -76,6 +76,13 @@ object YouTube {
         info.videoOnlyStreams.forEach { it.toYt(videoOnly = true)?.let(streams::add) }
         info.audioStreams.forEach { it.toYt()?.let(streams::add) }
         val offer = YtPick.offer(info.name.orEmpty(), info.duration.toDouble(), streams)
+        // One line per resolution, so a refused download can be read with its probe lines (Dhaal.yt).
+        android.util.Log.i(
+            "Dhaal.yt",
+            "resolved $id: ${streams.size} streams, clients=${streams.map { YtFetch.client(it.url) ?: "-" }.distinct()}, " +
+                "ip=${streams.firstOrNull()?.let { YtFetch.boundIp(it.url) } ?: "-"}, tor=${Net.viaTor}, " +
+                "videos=${offer.videos.map { "${it.height}p/${it.video.itag}" }}, audios=${offer.audios.map { it.audio.itag }}",
+        )
         if (offer.videos.isEmpty() && offer.audios.isEmpty()) {
             throw SaveException(
                 if (info.hlsUrl.isNullOrEmpty()) "YouTube offered no stream Dhaal can save for this video (live, members-only or age-restricted?)."

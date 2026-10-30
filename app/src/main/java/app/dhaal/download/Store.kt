@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -80,6 +81,7 @@ class StoreTarget private constructor(
             else -> Environment.DIRECTORY_DOWNLOADS
         }
 
+        @RequiresApi(Build.VERSION_CODES.Q)
         private fun collection(mime: String): Uri = when {
             mime.startsWith("video/") -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             mime.startsWith("audio/") -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

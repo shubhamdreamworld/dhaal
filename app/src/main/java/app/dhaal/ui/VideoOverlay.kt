@@ -240,7 +240,7 @@ fun VideoOverlay(tab: Tab, onPip: () -> Unit, onMessage: (String) -> Unit, onSav
                     IconButton(onClick = { passThrough = true }) { Icon(Icons.Rounded.TouchApp, "Use the page's own controls", tint = Color.White) }
                     IconButton(onClick = { locked = true }) { Icon(Icons.Rounded.LockOpen, "Lock controls", tint = Color.White) }
                     // Turn the video the other way (a portrait clip, or back from landscape).
-                    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                    val activity = androidx.activity.compose.LocalActivity.current
                     IconButton(onClick = {
                         activity?.let { a ->
                             a.requestedOrientation =

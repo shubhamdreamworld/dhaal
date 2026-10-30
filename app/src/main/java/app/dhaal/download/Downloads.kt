@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.StatFs
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -28,6 +29,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.mozilla.geckoview.GeckoSession
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -289,21 +291,30 @@ object Downloads {
      * A YouTube video: the picture ([SaveRequest.url]) and, when it is silent, its sound
      * ([SaveRequest.audioUrl]) as two plain files fetched in 9 MB pieces (YouTube slows whole-file
      * requests), joined on the phone by [Remux]. Audio only: the sound track as .m4a or .weba.
-     * Addresses that expired (a Retry hours later) are resolved again from the page.
+     *
+     * The bytes are asked for as YouTube's own client would ask ([YtFetch]): never with the page
+     * as referrer or the browser's cookies. A one-byte probe tries each shape in [YtFetch.ORDER]
+     * and the first accepted one is used throughout; when every shape is refused the video is
+     * read again once (an address from hours ago has expired) and probed again, and if that is
+     * refused too the message names the status and the site, and Tor when it is the cause
+     * (owner's phone, 30 Oct 2026: "The site refused" on a public music video).
      */
     private suspend fun saveYouTube(job: SaveJob, r: SaveRequest) {
-        val o = origin(r)
+        // The request speaks for the client that was given the address, not for the page.
+        val o = Origin(null, r.private)
         var req = r
         job.message = "Checking the video…"
-        val probe = Net.open(req.url, o, 0L..0L, onWait = waiting(job))
-        running(job)
-        val status = probe.use { it.status }
-        if (status == 403 || status == 410 || status == 404) {
+        var probe = probeYouTube(job, req, o)
+        if (probe.style == null) {
             job.message = "Reading YouTube again…"
             req = refreshYouTube(r) ?: throw SaveException("This video is no longer offered in that form. Open the page and save it again.")
+            job.message = "Checking the video…"
+            probe = probeYouTube(job, req, o)
+            if (probe.style == null) throw SaveException(YtFetch.refusedMessage(probe.status, req.url, Net.viaTor, retried = true))
         }
+        val style = probe.style
         val streams = listOfNotNull(req.url to req.size, req.audioUrl?.let { it to req.audioSize })
-        val pieces = streams.map { (url, size) -> ytPieces(url, size) }
+        val pieces = streams.map { (url, size) -> ytPieces(url, size, style, r.referer) }
         val files = streams.indices.map { File(tempDir, "${job.id}.$it") }
         job.total = streams.sumOf { it.second }
         try {
@@ -315,13 +326,54 @@ object Downloads {
         }
     }
 
-    private fun ytPieces(url: String, size: Long): List<Piece> {
-        if (size <= 0) return listOf(Piece(url, null))
+    private class Probe(val style: YtFetch.Style?, val status: Int)
+
+    /** Asks googlevideo for the first byte of [SaveRequest.url] in each shape of [YtFetch.ORDER]: the first accepted one, or null with the last status. */
+    private suspend fun probeYouTube(job: SaveJob, r: SaveRequest, o: Origin): Probe {
+        var status = 0
+        var failure: SaveException? = null
+        for (style in YtFetch.ORDER) {
+            status = try {
+                ytOpen(job, o, Piece(r.url, 0L..0L, yt = style, page = r.referer), "probe").use { it.status }
+            } catch (e: SaveException) {
+                // The request itself could not be made in this shape (the engine refused a header, the
+                // connection broke): try the next shape; only when none got through is it the error.
+                Log.w("Dhaal.yt", "probe itag=${YtFetch.itag(r.url)} style=$style failed: ${e.message}")
+                failure = e
+                continue
+            }
+            running(job)
+            if (YtFetch.accepted(status)) return Probe(style, status)
+            // Not a refusal (the server is broken, 5xx): another shape won't help.
+            if (status !in 400..499) break
+        }
+        if (status == 0 && failure != null) throw failure
+        return Probe(null, status)
+    }
+
+    /**
+     * One request to googlevideo for [p], shaped as [Piece.yt] says, through [Net] like every
+     * download (Tor when the VPN is on), with one line in the log under `Dhaal.yt` so the next
+     * failure report can be read.
+     */
+    private suspend fun ytOpen(job: SaveJob, o: Origin, p: Piece, what: String): NetResponse {
+        val style = p.yt ?: error("not a YouTube piece")
+        val shape = YtFetch.shape(p.url, p.range, style, p.rn, browserUa = GeckoSession.getDefaultUserAgent())
+        // 0.2.0's shape, kept as the last resort: the page as referrer, as the player would send it.
+        val origin = if (style == YtFetch.Style.Browser) o.copy(referer = p.page) else o
+        val res = Net.open(shape.url, origin, shape.rangeHeader, onWait = waiting(job), spec = Net.Spec(shape.method, shape.headers, shape.body, anonymous = true))
+        val line = YtFetch.logLine(what, p.url, style, res.status, Net.viaTor)
+        if (YtFetch.accepted(res.status)) Log.i("Dhaal.yt", line) else Log.w("Dhaal.yt", line)
+        return res
+    }
+
+    private fun ytPieces(url: String, size: Long, style: YtFetch.Style, page: String?): List<Piece> {
+        if (size <= 0) return listOf(Piece(url, null, yt = style, page = page))
         val out = ArrayList<Piece>()
         var from = 0L
         while (from < size) {
             val to = minOf(from + YT_PIECE, size) - 1
-            out += Piece(url, from..to)
+            out += Piece(url, from..to, yt = style, rn = out.size + 1, page = page)
             from = to + 1
         }
         return out
@@ -536,7 +588,8 @@ object Downloads {
 
     // ---- stream pieces -------------------------------------------------------------------
 
-    private class Piece(val url: String, val range: LongRange?, val key: HlsKey? = null, val sequence: Long = 0)
+    /** [yt]: a googlevideo piece, asked for in that shape ([rn] numbers the requests; [page] is the watch page, for the old shape's referrer). */
+    private class Piece(val url: String, val range: LongRange?, val key: HlsKey? = null, val sequence: Long = 0, val yt: YtFetch.Style? = null, val rn: Int = 0, val page: String? = null)
 
     /** An HLS media playlist as pieces, each fMP4 header once before the pieces that use it. */
     private fun hlsPieces(m: HlsMedia): List<Piece> {
@@ -591,19 +644,33 @@ object Downloads {
                         synchronized(keys) { keys[url] = b }
                     }
                 }
-                val res = Net.open(p.url, o, p.range, onWait = waiting(job))
+                val res = if (p.yt != null) ytOpen(job, o, p, "piece") else Net.open(p.url, o, p.range, onWait = waiting(job))
                 running(job)
                 res.use {
-                    if (!res.ok) throw Net.httpError(res.status)
+                    if (!res.ok) {
+                        if (p.yt != null) throw SaveException(YtFetch.refusedMessage(res.status, p.url, Net.viaTor, retried = false))
+                        throw Net.httpError(res.status)
+                    }
                     var input: InputStream = res.body
-                    // A server that ignored the range sent the whole file: skip to the part.
-                    if (p.range != null && res.status == 200) input = RangeStream(input, p.range.first, p.range.last - p.range.first + 1)
+                    // A server that ignored the range sent the whole file: skip to the part (a YouTube
+                    // piece asked for in the address comes as the whole body, nothing to skip).
+                    val rangeInUrl = p.yt != null && YtFetch.shape(p.url, p.range, p.yt).rangeInUrl
+                    if (p.range != null && res.status == 200 && !rangeInUrl) input = RangeStream(input, p.range.first, p.range.last - p.range.first + 1)
                     if (key != null) {
                         val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
                         c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(p.key.iv ?: Hls.ivFor(p.sequence)))
                         input = CipherInputStream(input, c)
                     }
                     into.outputStream().use { out -> copy(input, out, job) }
+                    // A YouTube piece must be exactly the bytes asked for; a short or odd answer is fetched again.
+                    if (p.yt != null && p.range != null && p.range.last != Long.MAX_VALUE && (res.status == 206 || rangeInUrl)) {
+                        val expected = p.range.last - p.range.first + 1
+                        if (into.length() != expected) {
+                            Log.w("Dhaal.yt", "piece itag=${YtFetch.itag(p.url)} range=${p.range} got ${into.length()} bytes, expected $expected")
+                            job.done -= into.length()
+                            throw java.io.IOException("short piece")
+                        }
+                    }
                 }
                 return into
             } catch (e: SaveException) {

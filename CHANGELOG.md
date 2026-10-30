@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.1 (versionCode 3) — 30 October 2026
+
+### Save video / audio — YouTube "The site refused"
+- **Fix for a 403 from googlevideo on the owner's phone** (Jio LTE, IPv6-only, VPN off; a public
+  Bhojpuri music video; both the probe and a freshly resolved address were refused). 0.2.0 asked
+  googlevideo for the stream as the page would: GeckoView's Firefox-for-Android User-Agent, the
+  watch page as referrer and a `Range` header, although every address NewPipeExtractor returns is
+  bound to the InnerTube client that got it (`c=ANDROID` / `IOS` / `VISIONOS` in the URL). Dhaal
+  now asks the way NewPipe's own player does (`download/YtFetch.kt`): a POST with a two-byte body,
+  NewPipe's desktop Firefox User-Agent (the visionOS one for `c=VISIONOS` streams), `TE: trailers`,
+  the piece as `&range=` and a request number `&rn=`; no cookies, no referrer. A one-byte probe
+  tries that shape and then three others (the client's own User-Agent, the desktop one, 0.2.0's)
+  and the first one accepted is used for the whole download; if every shape is refused the video
+  is read again once and probed again.
+- **The message says what happened.** "googlevideo.com answered 403 even for a freshly read
+  address. YouTube refused this network or client. Try again in a few minutes, on Wi-Fi, or with
+  the VPN switched the other way." With Tor on: "YouTube blocks downloads over Tor: turn the
+  private VPN off for this download, then tap Retry." Expired addresses (404/410) and
+  rate-limiting (429) are named too.
+- **Every request to googlevideo is logged** on one line under the tag `Dhaal.yt`
+  (`probe itag=137 c=VISIONOS host=googlevideo.com ip=2401:… style=NewPipe tor=false -> 403`), as is
+  each resolution (streams, clients, bound address) and a request the engine could not make
+  (`Dhaal.net`), so the next report can be read from `adb logcat -s Dhaal.yt Dhaal.net Dhaal`.
+- A YouTube piece that comes back shorter than asked for is fetched again instead of being joined.
+- **Harness.** `YtLiveHarnessTest` resolves a public video the way Dhaal does and asks googlevideo
+  for the first byte of each chosen stream in every shape, printing the status per itag, client
+  and shape; it runs only with `./gradlew :app:testDebugUnitTest -Pdhaal.live=1 --tests
+  '*YtLive*'` (or `-Pdhaal.live=<videoId>`), the normal test run touches no network. From the
+  development PC (campus Wi-Fi, IPv4) all four shapes were accepted (206/200) on the very video
+  that failed on the phone, so what the phone's network refused could not be reproduced here:
+  the fix is the field-proven request shape plus the fallbacks and the log lines.
+- `YtFetchTest` (9 tests) covers the request shapes, the probe order, the piece-size rule, the
+  log line and the messages. 72 unit tests pass; `lintVitalRelease` and `lintDebug` pass.
+
 ## 0.2.0 (versionCode 2) — 30 October 2026 (built, not yet tested on a phone)
 
 ### Save video / audio

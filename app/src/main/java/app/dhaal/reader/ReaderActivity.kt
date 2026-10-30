@@ -351,6 +351,9 @@ class ReaderActivity : ComponentActivity() {
     private fun systemBrightness(): Double =
         runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255.0 }.getOrDefault(0.5)
 
+    // ComponentActivity marks dispatchKeyEvent as library-internal; overriding it is how an activity
+    // takes the volume keys before any view does, and it is what the framework documents.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (volumeKeys && (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP)) {

@@ -111,6 +111,7 @@ object Net {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            android.util.Log.w("Dhaal.net", "${spec.method} ${url.substringBefore('?')} failed: $e")
             throw SaveException("Couldn't reach the site. Check the connection and try again.")
         }
     }
@@ -134,13 +135,15 @@ object Net {
         }
     }
 
-    fun httpError(status: Int) = SaveException(
-        when (status) {
-            401, 403 -> "The site refused (the link may have expired). Play the video again, then retry."
-            404, 410 -> "The site no longer has this file."
-            429 -> "The site is busy. Try again in a minute."
-            else -> "The site answered with an error ($status)."
-        },
+    /** The error for an HTTP [status]; [url] names the site and the status in it ("googlevideo.com answered 403"). */
+    fun httpError(status: Int, url: String? = null) = SaveException(
+        (url?.let { YtFetch.host(it) }?.takeIf { it.isNotEmpty() }?.let { "$it answered $status. " } ?: "") +
+            when (status) {
+                401, 403 -> "The site refused (the link may have expired). Play the video again, then retry."
+                404, 410 -> "The site no longer has this file."
+                429 -> "The site is busy. Try again in a minute."
+                else -> if (url != null) "Tap Retry." else "The site answered with an error ($status)."
+            },
     )
 
     private fun readUpTo(input: InputStream, max: Int): ByteArray {
@@ -157,6 +160,9 @@ object Net {
 
     // ---- the engine (VPN off) ----------------------------------------------------------------
 
+    // FETCH_FLAGS_PRIVATE and FETCH_FLAGS_ANONYMOUS are bit flags GeckoView lets you combine; its
+    // @IntDef is not marked as flags, so lint objects to the `or`.
+    @android.annotation.SuppressLint("WrongConstant")
     private suspend fun gecko(url: String, origin: Origin, range: LongRange?, spec: Spec): NetResponse {
         val b = WebRequest.Builder(url).method(spec.method).cacheMode(WebRequest.CACHE_MODE_NO_STORE)
         origin.referer?.takeIf { it.startsWith("http") }?.let { b.referrer(it) }

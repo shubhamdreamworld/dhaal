@@ -1,4 +1,4 @@
-# Dhaal Browser (0.2.0)
+# Dhaal Browser (0.2.1)
 
 Android privacy browser on GeckoView (the Firefox engine) with uBlock Origin built in, one-tap
 Tor, on-device AI, video tools, background play, a reader and a library.
@@ -93,8 +93,14 @@ Menu → Save video / audio (or the badge in the address bar, or a long press on
 - Videos go to **Movies/Dhaal**, music to **Music/Dhaal**, other files to Downloads/Dhaal
   (MediaStore; Android 8–9 use the folders directly). Dhaal remembers, per site, whether you
   chose Video or Audio only last time and makes that the filled button.
+- The bytes are asked for the way NewPipe's player asks (`download/YtFetch.kt`: a POST with a
+  two-byte body, NewPipe's desktop User-Agent or the visionOS one, `&range=`/`&rn=`, no cookies,
+  no referrer), with three other request shapes tried on a one-byte probe when googlevideo refuses
+  (0.2.1). Every request to googlevideo is one log line under `Dhaal.yt`; a failure report is read
+  with `adb logcat -s Dhaal.yt Dhaal.net Dhaal`. The live harness `YtLiveHarnessTest`
+  (`-Pdhaal.live=1`) prints the status per itag, client and shape from the computer.
 - YouTube changes its player often. When YouTube downloads stop working, the first thing to try
-  is a newer `newpipeExtractor` in `gradle/libs.versions.toml`.
+  is a newer `newpipeExtractor` in `gradle/libs.versions.toml`; the second is the `Dhaal.yt` log.
 
 ## Signing in to Google and YouTube
 
