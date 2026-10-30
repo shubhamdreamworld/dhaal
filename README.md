@@ -43,16 +43,38 @@ libraries add and the site page does not list because Android never asks the use
 `WAKE_LOCK` and `MODIFY_AUDIO_SETTINGS` (Media3 / GeckoView, for playback with the screen off)
 and `USE_BIOMETRIC` / `USE_FINGERPRINT` (androidx.biometric, the app lock).
 
-**Google's logging transport.** The release dependency tree
-(`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`) contains
+**Google's logging transport: gone.** Before this change the release dependency tree
+(`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`) contained
 `com.google.android.datatransport:transport-{api,runtime,backend-cct}` ("Firelog"), pulled in
-by `com.google.mlkit:genai-prompt` (the Gemini Nano client) and `com.google.mlkit:common`. It is
-how ML Kit reports its own usage to Google when Play services is present; Dhaal never calls it.
-It is not excluded from the build: the ML Kit client references it at start-up, so an
-`exclude group` compiles but can crash the built-in AI on first use, and that cannot be verified
-without a phone. Removing it for good means dropping the Gemini Nano tier (Dhaal's own
-downloaded model needs none of it); the owner's call. MediaPipe (`tasks-genai`) carries no such
-transport.
+by `com.google.mlkit:genai-prompt` (the Gemini Nano client) through `com.google.mlkit:common`:
+the channel through which ML Kit reports its own usage to Google. It is now **excluded from
+every configuration** (`configurations.all { exclude(group = "com.google.android.datatransport")
+}` in `app/build.gradle.kts`) and replaced by a **no-op stub** in
+`app/src/main/java/com/google/android/datatransport/`: exactly the eleven classes ML Kit's
+bytecode resolves at start-up and when it logs (`TransportRuntime`, `TransportFactory`,
+`Transport`, `Event`, `Encoding`, `Priority`, `Transformer`, `TransportScheduleCallback`,
+`Destination`, `EncodedDestination`, `CCTDestination`), every method of which does nothing.
+The stub has no network, storage or scheduling code; `TransportStubTest` runs ML Kit's exact
+call sequence against it and checks, from the sources and by reflection, that nothing in the
+package reaches `java.net`, `android.net` or an HTTP client. R8 keeps it under its own names
+(`proguard-rules.pro`). Gemini Nano itself is unchanged: it still answers through AICore, it just
+cannot report through Dhaal. The merged manifest no longer carries the transport's
+`JobInfoSchedulerService`, `AlarmManagerSchedulerBroadcastReceiver` or `TransportBackendDiscovery`.
+
+What remains of Google in the APK: the Gemini Nano client (`mlkit:genai-prompt`, `genai-common`,
+`common`) and ML Kit's helpers `firebase-components` (its dependency injection) and
+`firebase-encoders*` (it serialises its log records with them before handing them to the — now
+silent — transport). None of these opens a connection of its own. MediaPipe (`tasks-genai`, the
+downloaded-model engine) never carried any transport. Checked on the arm64 release APK's
+`classes.dex` (30 Oct 2026, `strings | grep`): 0 `firebaselogging`, 0 `transport-backend-cct`,
+0 `crashlytics`; the only `com/google/android/datatransport/` names are the 14 stub classes
+(`TransportRuntime$NoOpFactory`, `Event$Simple`, …). Two strings still contain `firelog`: ML Kit's
+own `MLKitLoggingOptions{… enableFirelog=true, firelogEventType=1}` descriptions for `common` and
+`genai-prompt` (its logger is "on" and hands every record to the stub, which drops it). Two
+strings contain `clearcut`: package-name constants inside `play-services-fido` (passkeys /
+WebAuthn), which GeckoView has always depended on and which is not a logging transport. The
+release dependency tree has no `datatransport` entry; the merged release manifest has no
+transport component.
 
 ## Save video / audio
 
@@ -112,6 +134,10 @@ headset and Bluetooth buttons. `PlaybackArbiter` decides which tab owns the cont
 the service as soon as nothing is left to control, so Dhaal costs no battery when nothing plays.
 
 ## Release signing
+
+**0.2.0 is signed with a new key; uninstall the previous version before installing.** The key was
+created on 30 Oct 2026 (`keystore/dhaal-release.jks`, alias `Dhaal`, RSA 4096); the earlier key
+stays on the owner's other machine and is not used again.
 
 Drop `keystore.properties` (keys `storeFile`, `storePassword`, `keyAlias`, `keyPassword`;
 `storeFile` relative to the project root, e.g. `keystore/dhaal-release.jks`) in the project

@@ -221,10 +221,42 @@ on it). Unit tests: 53 pass (`:app:testDebugUnitTest`). See `CHANGELOG.md` 0.2.0
   `MediaSessionService` routes headset/Bluetooth buttons to `WebPlayer` → Gecko's MediaSession.
 - **Release:** 0.2.0 / versionCode 2; unsigned release when `keystore.properties` is absent
   (`signingConfig = signingConfigs.findByName("release")`); AI card strings in `strings.xml`.
-- **Telemetry check:** `com.google.android.datatransport:*` is in the release tree via
-  `mlkit:genai-prompt` → `mlkit:common`; NOT excluded (crash risk in ML Kit start-up without a
-  phone to verify); documented in README. Decision for the owner: keep Gemini Nano (and the
-  transport) or drop it.
+- **Telemetry check:** `com.google.android.datatransport:*` was in the release tree via
+  `mlkit:genai-prompt` → `mlkit:common`. Removed later the same day, see the next section.
+
+## 30 Oct 2026 (later) — Google's Firelog transport removed; new signing key (this PC, no phone)
+
+Owner's decision: "no telemetry" must be literally true. Committed locally on `master`, not pushed.
+See `CHANGELOG.md` 0.2.0 (Privacy) and README "What touches the internet".
+
+- `configurations.all { exclude(group = "com.google.android.datatransport") }` in
+  `app/build.gradle.kts`, plus a **no-op stub** in `app/src/main/java/com/google/android/datatransport/`
+  (11 Java files, byte-identical to Farhop's). What ML Kit calls was read from `javap -c` of
+  `mlkit_common.zzsp/zzsm/zzsn` and `mlkit_genai_prompt.zzavi/zzave/zzavh` (18.11.0 /
+  1.0.0-beta4): `TransportRuntime.initialize(Context)`, `getInstance().newFactory(Destination)`,
+  `CCTDestination.INSTANCE.getSupportedEncodings()`, `Encoding.of`, `TransportFactory.getTransport(4
+  args)`, `Transport.send(Event.ofTelemetry(bytes))`; the only casts are to the `Transport`
+  interface, so stubs are safe. `firebase-components` (ML Kit DI) and `firebase-encoders*` (ML Kit's
+  own record serialisation) are not transport-only and stay. R8: `-keep class
+  com.google.android.datatransport.** { *; }` and `-dontwarn com.google.auto.value.**` (the
+  transport used to carry the compile-time `@AutoValue` annotation MediaPipe's option classes name;
+  without it R8 under AGP 9 fails with "Missing class").
+- **Verified here:** 62 unit tests pass (58 + `TransportStubTest` 4); `lintVitalRelease` passes;
+  release tree 0 `datatransport|firelog` lines; arm64 release `classes.dex`: `firebaselogging` 0,
+  `transport-backend-cct` 0, `crashlytics` 0, `firelog` 2 (ML Kit's `MLKitLoggingOptions{…
+  enableFirelog=true …}` descriptions), `clearcut` 2 (package-name constants in
+  `play-services-fido`, a GeckoView dependency, unrelated to logging), `com/google/android/
+  datatransport/` = the 14 stub class names only; merged release manifest: no transport
+  service/receiver, permissions unchanged. Release APKs (unsigned at that point): arm64 126.7 MB,
+  armeabi-v7a 123.0 MB, x86_64 133.9 MB.
+- **Not verified (no phone):** that Gemini Nano (✦ on a phone with AICore) still answers with the
+  stub. The bytecode says it will; a first-use crash would show in logcat as `NoSuchMethodError` /
+  `NoClassDefFoundError` under `com.google.android.datatransport`. The downloaded-model engine
+  (MediaPipe) never touched the transport.
+- **New signing key** (`keystore/dhaal-release.jks`, alias `Dhaal`, RSA 4096, 10,000 days;
+  `keystore.properties` beside it; both git-ignored). The old key is on the owner's other machine;
+  users of 0.1.0 must uninstall before installing 0.2.0. Signed per-ABI APKs and their SHA-256s are
+  in `release/` (the `.sha256` files are committed, the APKs are not).
 
 - **Google sign-in** (owner: cannot sign in to YouTube inside Dhaal). Audit (details in README
   "Signing in to Google and YouTube"): UA is GeckoView's default, cookie policy is Firefox strict's,

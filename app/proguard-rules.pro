@@ -4,6 +4,15 @@
 -dontwarn org.torproject.**
 -dontwarn com.wireguard.**
 
+# No-op stand-in for Google's Firelog transport (src/main/java/com/google/android/datatransport),
+# which ML Kit's logger calls by name at start-up. Kept whole, under its own names, so those calls
+# always resolve and the APK can be checked for the stub.
+-keep class com.google.android.datatransport.** { *; }
+# The excluded transport-runtime used to carry com.google.auto.value:auto-value-annotations into the
+# build; MediaPipe's option classes are annotated with @AutoValue. The annotation is compile-time
+# only (RetentionPolicy.CLASS), nothing reads it on the phone, so R8 may ignore its absence.
+-dontwarn com.google.auto.value.**
+
 # NewPipeExtractor and Rhino (YouTube streams, download/YouTube.kt). Rhino is a desktop JavaScript
 # engine: java.beans and javax.script do not exist on Android and are only reached from code paths
 # the extractor never takes. Rhino and the extractor load classes by name, so they are kept whole.

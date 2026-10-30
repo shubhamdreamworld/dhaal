@@ -85,6 +85,13 @@ android {
     }
 }
 
+// Google's "Firelog" usage-reporting transport, which ML Kit (the Gemini Nano client) pulls in, is
+// kept out of every configuration. The classes ML Kit resolves at start-up are provided as no-ops in
+// src/main/java/com/google/android/datatransport (see TransportRuntime.java and TransportStubTest).
+configurations.all {
+    exclude(group = "com.google.android.datatransport")
+}
+
 dependencies {
     implementation(libs.geckoview)
     implementation(libs.androidx.core.ktx)

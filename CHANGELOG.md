@@ -14,7 +14,26 @@
   Downloads/Dhaal); the "Saved" notification names the folder.
 - The sheet remembers, per site, whether you chose Video or Audio only last time.
 
+**0.2.0 is signed with a new key; uninstall the previous version before installing.** (The old
+signing key is on another machine; the owner chose a fresh key for this and later builds.)
+
 ### Privacy
+- **Google's usage-reporting transport is out of the APK.** `com.google.android.datatransport:
+  transport-{api,runtime,backend-cct}` ("Firelog"), which `mlkit:genai-prompt` (Gemini Nano)
+  brought in through `mlkit:common` and through which ML Kit reports its use to Google, is
+  excluded from every configuration (`app/build.gradle.kts`). The eleven classes ML Kit still
+  calls by name at start-up are provided by a no-op stub
+  (`app/src/main/java/com/google/android/datatransport/`) with no network, storage or scheduling
+  code at all; `TransportStubTest` runs ML Kit's exact call sequence against it and checks that
+  nothing in the package reaches `java.net`, `android.net` or an HTTP client. Gemini Nano keeps
+  working. The release dependency tree has no `datatransport` entry; in the release APK the only
+  `datatransport` names are the stub's, `firebaselogging` / `transport-backend-cct` strings are
+  0, and the two remaining `firelog` strings are ML Kit's own option descriptions
+  (`enableFirelog=true`); the merged manifest no longer carries
+  the transport's job service, alarm receiver or backend-discovery service. README "What touches
+  the internet" is rewritten accordingly. (The transport also used to carry the compile-time
+  `@AutoValue` annotation that MediaPipe's option classes mention; R8 is told to ignore its
+  absence, `-dontwarn com.google.auto.value.**`.)
 - **The AI model download no longer goes outside Tor.** It used Android's `DownloadManager`,
   which runs in a system process and knows nothing about Dhaal's VPN, so with Tor on the model
   was fetched, and the phone's address shown, outside Tor. It now goes through `Net` like every
