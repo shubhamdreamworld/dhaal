@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoSession
+import kotlinx.coroutines.delay
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -113,6 +114,7 @@ object Downloads {
     private val slots = Semaphore(2)
     private const val PARALLEL_PIECES = 3
     private const val KEEP = 100
+    private const val RESUME_TRIES = 6
 
     /** Newest first. */
     val jobs = mutableStateListOf<SaveJob>()
@@ -139,14 +141,19 @@ object Downloads {
         if (::app.isInitialized) return
         app = a
         Net.init(a)
+        val interrupted = ArrayList<SaveJob>()
         runCatching {
             val arr = JSONArray(listFile.readText())
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val job = SaveJob(o.getLong("id"), o.optJSONObject("request")?.let { SaveRequest.fromJson(it) }, o.getString("name"), o.getLong("at"))
                 job.state = runCatching { SaveState.valueOf(o.getString("state")) }.getOrDefault(SaveState.Failed)
-                if (job.active) { job.state = SaveState.Failed; job.message = "Stopped when Dhaal was closed. Tap Retry." }
-                job.message = o.optString("message", job.message)
+                job.message = o.optString("message")
+                if (job.active) {
+                    job.state = SaveState.Failed
+                    job.message = "Stopped when Dhaal was closed. Tap Retry."
+                    if (job.request != null) interrupted += job
+                }
                 job.uri = o.optString("uri").ifEmpty { null }?.let(Uri::parse)
                 job.mime = o.optString("mime")
                 job.total = o.optLong("total")
@@ -154,8 +161,13 @@ object Downloads {
                 jobs += job
             }
         }
-        // Pieces left over from a download Android stopped.
-        scope.launch { tempDir.listFiles()?.forEach { it.delete() } }
+        // Pieces left over from a download Android stopped; then the downloads Dhaal was in the
+        // middle of start again by themselves (a crash or Android ending Dhaal used to leave them
+        // failed, "at last it fails").
+        scope.launch {
+            tempDir.listFiles()?.forEach { it.delete() }
+            withContext(Dispatchers.Main) { interrupted.forEach { if (it in jobs) retry(it) } }
+        }
     }
 
     private fun save() {
@@ -412,19 +424,19 @@ object Downloads {
             job.total = res.total.coerceAtLeast(0)
             if (r.fileName != null) {
                 val target = StoreTarget.create(app, r.fileName, res.mime?.substringBefore(';')?.trim()?.ifEmpty { null } ?: r.mime ?: "application/octet-stream")
-                finishInto(job, target) { target.output().use { out -> copy(res.body, out, job) } }
+                finishInto(job, target) { target.output().use { out -> copyResuming(res, out, job, origin(r)) } }
                 return
             }
             if (!wantSound) {
                 val ext = MediaTypes.extFor(res.url, mime)
                 job.name = MediaTypes.fileName(r.title, r.url, ext, r.audioOnly)
                 val target = StoreTarget.create(app, job.name, MediaTypes.mimeFor(ext))
-                finishInto(job, target) { target.output().use { out -> copy(res.body, out, job) } }
+                finishInto(job, target) { target.output().use { out -> copyResuming(res, out, job, origin(r)) } }
                 return
             }
             val tmp = File(tempDir, "${job.id}.src")
             try {
-                tmp.outputStream().use { copy(res.body, it, job) }
+                tmp.outputStream().use { copyResuming(res, it, job, origin(r)) }
                 extract(job, r, listOf(tmp), video = false, fallback = null)
             } finally {
                 tmp.delete()
@@ -583,6 +595,48 @@ object Downloads {
                 }
             }
             out.flush()
+        }
+    }
+
+    /**
+     * The whole of [first]'s file into [out]. When the connection breaks, or ends before the size
+     * the server announced, the rest is asked for again from where it stopped (a Range request),
+     * up to [RESUME_TRIES] times. 0.2.2 copied one answer and stopped: a long video over a weak
+     * link or Tor failed near the end ("at last it fails", owner, 26 Nov 2026), and an answer that
+     * simply ended early was saved as if it were complete.
+     */
+    private suspend fun copyResuming(first: NetResponse, out: OutputStream, job: SaveJob, o: Origin) {
+        val total = first.total
+        val start = job.done
+        var res = first
+        var tries = 0
+        while (true) {
+            var broke: java.io.IOException? = null
+            try {
+                copy(res.body, out, job)
+            } catch (e: SaveException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                broke = e
+            } finally {
+                if (res !== first) res.close()
+            }
+            val got = job.done - start
+            if (broke == null && (total <= 0 || got >= total)) return
+            // Size unknown: can't tell where to continue from reliably.
+            if (total <= 0) throw broke!!
+            if (++tries > RESUME_TRIES) throw broke ?: java.io.IOException("ended at $got of $total bytes")
+            Log.w("Dhaal", "download stopped at $got of $total bytes (${broke ?: "ended early"}); continuing, try $tries")
+            job.message = "Connection dropped. Continuing…"
+            delay(1500L * tries)
+            res = Net.open(first.url, o, got..Long.MAX_VALUE, onWait = waiting(job))
+            running(job)
+            val from = res.header("Content-Range")?.substringAfter("bytes ", "")?.substringBefore('-')?.trim()?.toLongOrNull()
+            if (res.status != 206 || from != got) {
+                res.close()
+                throw SaveException("The connection broke and this site can't continue a download. Tap Retry.")
+            }
+            job.message = ""
         }
     }
 

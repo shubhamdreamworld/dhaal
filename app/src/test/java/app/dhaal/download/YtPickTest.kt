@@ -45,7 +45,7 @@ class YtPickTest {
         assertEquals(136, p720.video.itag) // MP4 over WebM 247
         assertEquals(140, p720.audio?.itag)
         assertEquals(30_000_000L + 3_400_000L, p720.size)
-        assertTrue(p720.label.startsWith("720p · ~"))
+        assertTrue(p720.label.startsWith("720p · MP4 · ~"))
     }
 
     @Test fun sixtyFpsWinsAtTheSameHeightAndIsNamed() {
@@ -69,8 +69,10 @@ class YtPickTest {
         val o = YtPick.offer("Clip", 213.0, fixture)
         assertEquals(listOf(251, 140, 250, 139, 140), o.audios.map { it.audio.itag })
         assertTrue(o.audios.last().audio.secondaryAudio)
-        assertEquals("Opus · 160 kbps · 3 MB", o.audios[0].label)
-        assertEquals("M4A · 128 kbps · 3 MB", o.audios[1].label)
+        assertEquals("High quality · 160 kbps · 3 MB · Opus", o.audios[0].label)
+        assertEquals("High quality · 128 kbps · 3 MB · M4A, plays everywhere", o.audios[1].label)
+        assertTrue(o.audios.first { it.audio.itag == 250 }.label.startsWith("Medium quality · 70 kbps"))
+        assertTrue(o.audios.first { it.audio.itag == 139 }.label.startsWith("Small file · 48 kbps"))
         assertSame(o.audios[0], YtPick.defaultAudio(o))
     }
 

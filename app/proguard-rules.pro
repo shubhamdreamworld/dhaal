@@ -21,3 +21,15 @@
 -keep class org.mozilla.javascript.** { *; }
 -dontwarn org.mozilla.javascript.**
 -keep class org.schabi.newpipe.extractor.** { *; }
+
+# ML Kit (built-in Gemini Nano via AICore) finds its parts by name at start-up: MlKitInitProvider
+# reads registrar class names from the merged manifest and calls their no-argument constructors.
+# R8 removed those constructors, so in release builds ML Kit failed to start and Dhaal reported
+# "built-in AI not available" on phones that have it (found on a Motorola Edge 70 Pro, 0.2.1).
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-dontwarn com.google.mlkit.**
+# MediaPipe's LLM engine (the downloadable model) is called back from native code by name.
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.**

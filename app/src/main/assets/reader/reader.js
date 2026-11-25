@@ -149,13 +149,31 @@ let insetTop = 0
 H.insets = m => {
     insetTop = Number(m.top) || 0
     document.documentElement.style.setProperty('--safe-top', `${insetTop}px`)
-    if (view) applySettings()
+    // Android's navigation bar, when it shows with the reader's bars: the bottom toolbar sits above it.
+    const topChanged = (Number(m.top) || 0) !== Number(document.documentElement.dataset.top ?? -1)
+    document.documentElement.dataset.top = String(insetTop)
+    if (m.bottom !== undefined) document.documentElement.style.setProperty('--safe-bottom', `${Number(m.bottom) || 0}px`)
+    if (m.left !== undefined) document.documentElement.style.setProperty('--nav-left', `${Number(m.left) || 0}px`)
+    if (m.right !== undefined) document.documentElement.style.setProperty('--nav-right', `${Number(m.right) || 0}px`)
+    // Only a change at the top moves the text; the bottom bar alone needs no new layout.
+    if (view && topChanged) applySettings()
 }
 
 const fail = text => {
     $('#loading').hidden = false
     $('#loading .spinner').hidden = true
-    $('#loading-text').textContent = `Couldn't open this book. ${text}`
+    $('#loading-text').textContent = `Couldn't open this document. ${text}`
+    // A way out, always (26 Nov 2026: a file that couldn't be read left a white page with no Close).
+    if (!$('#fail-close')) {
+        const b = document.createElement('button')
+        b.id = 'fail-close'
+        b.className = 'closebtn'
+        b.style.margin = '18px auto 0'
+        b.textContent = 'Close and go back to browsing'
+        b.onclick = () => send({ type: 'exit' })
+        $('#loading').appendChild(b)
+    }
+    send({ type: 'chrome', visible: true }) // Android's Back button shows too
 }
 
 async function openBook() {
@@ -206,7 +224,13 @@ async function openBook() {
     catch (e) { console.warn(e); await view.init({ showTextStart: true }) }
     $('#loading').hidden = true
     sendMeta(title, fmtContrib(md.author), fmtLang(md.language)).catch(e => console.warn(e))
-    if (!init.seenHint) { toast('Tap the middle of the page for the menu. Tap the sides to turn pages.', 3500); send({ type: 'hintSeen' }) }
+    // The bar with Close (back to the browser) shows for a few seconds on every open, so the way
+    // out is seen (owner, 26 Nov 2026: "there is no feature to go back ... close the document and
+    // start using the browser"). It hides by itself unless it is being used.
+    setUI(true)
+    const shownAt = uiChangedAt
+    setTimeout(() => { if (document.body.classList.contains('ui') && uiChangedAt === shownAt && !sheetOpen()) setUI(false) }, 4000)
+    if (!init.seenHint) { toast('Tap the middle of the page for the menu and Close. Tap the sides to turn pages.', 3500); send({ type: 'hintSeen' }) }
 }
 
 async function sendMeta(title, author, language) {
@@ -272,7 +296,9 @@ function tapSide(left) {
     lastAct = Date.now()
     if (left) view.goLeft(); else view.goRight()
 }
+let uiChangedAt = 0
 function setUI(on) {
+    uiChangedAt++
     document.body.classList.toggle('ui', on)
     send({ type: 'chrome', visible: on })
 }

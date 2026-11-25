@@ -10,6 +10,8 @@
     <!-- Saving videos and music: progress in a notification while it runs (data sync), the files
          in Downloads/Dhaal (Android 8 and 9 need the storage permission for that folder). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- The Tor VPN stays on in the background until it is switched off (DhaalTorService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
@@ -111,6 +113,17 @@
             android:name="org.torproject.jni.TorService"
             android:process=":tor"
             tools:node="merge" />
+        <!-- The same Tor, started and in the foreground, so it stays on until the VPN is switched
+             off: a crash or Android ending the window's process no longer disconnects it. -->
+        <service
+            android:name=".browser.DhaalTorService"
+            android:process=":tor"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the browser's built-in Tor proxy connected while the user has it switched on" />
+        </service>
         <service
             android:name=".download.DownloadService"
             android:exported="false"

@@ -105,7 +105,10 @@ object YouTube {
         val f = format ?: return null
         val ext = when (f.suffix.lowercase()) { "m4a", "mp4" -> "m4a"; "webm", "opus" -> "opus"; else -> return null }
         val secondary = audioTrackType != null && audioTrackType != AudioTrackType.ORIGINAL
-        return YtStream(itag, content, ext, video = false, videoOnly = false, bitrate = averageBitrate.takeIf { it > 0 } ?: bitrate, size = itagItem?.contentLength ?: 0, secondaryAudio = secondary)
+        // The extractor gives the average in kbit/s but the other rate in bit/s; YtStream is bit/s.
+        // (0.2.2 mixed them: every sound track was listed as "0 kbps".)
+        val bps = if (averageBitrate > 0) averageBitrate * 1000 else bitrate
+        return YtStream(itag, content, ext, video = false, videoOnly = false, bitrate = bps, size = itagItem?.contentLength ?: 0, secondaryAudio = secondary)
     }
 
     /**

@@ -1,7 +1,62 @@
 # Dhaal — work log (handoff notes)
 
-Last updated: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so another agent or Claude account can continue.
+Last updated: 2026-11-26 night (see "26 Nov 2026 — 0.2.2 and 0.2.3" just below). Before that: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so another agent or Claude account can continue.
 Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
+
+## 26 Nov 2026 — 0.2.2 and 0.2.3 (newest first; repo now at D:\MeeraVentures\apps\dhaal)
+
+The release key on this PC (`keystore/`, SHA-256 72a72c…) is final (owner). Both phones have 0.2.3 installed from this PC.
+The Motorola is `ZA223NJWQQ`; the OPPO is `MN8XRKXSEUOVU8Z9`.
+
+**0.2.3: owner's phone reports, each fixed at the root cause and checked on the OPPO.**
+
+- **Crash on sites that open popups.**
+  - Error: `AssertionError: Must use an unopened GeckoSession instance`, from the Motorola's crash buffer.
+  - Cause: `onNewSession` gave Gecko a session that `addTab` had already opened.
+  - Fix: `popupTab()` in `BrowserViewModel` returns the session unopened, then adds the tab once Gecko has opened it. GeckoView refuses to show a session that isn't open.
+- **The VPN dropped after a crash or when Dhaal was closed.**
+  - Tor now runs as `DhaalTorService`: tor-android's `TorService` subclassed, started in the foreground with a "Dhaal VPN is on" notification, `START_STICKY`, in `:tor`. The foreground-service type is `specialUse`.
+  - `Vpn.resume()` reuses a Tor that is still running when three things hold: the `:tor` process is alive, the log says `Bootstrapped 100%`, and port 9050 answers. 0.2.2 always killed Tor and started over.
+  - If Android ends `:tor` anyway, `onServiceDisconnected` reconnects.
+  - Verified: the service is in the foreground with notification 7101.
+- **Pages and videos opened while the VPN was connecting stayed broken.**
+  - The kill switch fails those requests on purpose; nothing reloaded them afterwards.
+  - Now the tab is flagged (`Tab.loadedWhileBlocked`) and reloads once the VPN status is On: the tab on screen at once, other tabs when next selected.
+- **Failed loads showed a blank `about:blank` page.**
+  - New `onLoadError` handler, `browser/ErrorPages.kt`, and `assets/errorpage/error.{html,js}`.
+  - The page says what went wrong in plain words and has Try again.
+  - It never offers to bypass a bad certificate, and its text is set as text only (CSP: no inline script).
+  - The address bar keeps the failed address, and Reload retries it (`Tab.failedUrl`).
+  - Gecko shows the page under the failed address, so `error.js` reads its parameters from `document.documentURI`.
+- **Privacy bug: search suggestions skipped Tor.**
+  - Suggestions are off by default. When switched on, `fetchRemote` used a bare `HttpURLConnection`, so keystrokes left from the real IP even with the VPN on.
+  - Now they go through SOCKS 9050, and none are sent while Tor is connecting.
+  - Checked: no other bare network call remains. `Net` and the YouTube extractor already use Tor.
+- **Downloads.**
+  - Plain files resume after a dropped connection (`copyResuming`, Range requests, 6 tries). A truncated file is no longer saved as complete.
+  - Downloads cut off by a crash or close restart by themselves on the next launch.
+  - YouTube audio showed "0 kbps": NewPipe's `averageBitrate` is in kbit/s and `bitrate` in bit/s. Labels are now "High quality · 160 kbps · 3 MB · Opus" and "… · M4A, plays everywhere", and dubbed tracks are marked.
+  - Video labels name the file type ("1440p · WebM"), because YouTube offers only WebM above 1080p.
+  - Save sheet: it stays open with several items, marks each as saving, and has Save all.
+  - On listing pages it says to open a video first. Saving straight from a listing page (opening each linked page in the background) is not built yet; it was offered to the owner.
+- **Reader.**
+  - A labelled Close button. The bar shows for 4 s on every open.
+  - Android's own bars show while the reader's bars are up.
+  - Close returns to the browser (`closeToBrowser`, `CLEAR_TOP`).
+- **Taps that "don't register".**
+  - The bfcache was off (`browser.sessionhistory.max_total_viewers` 0), so every Back reloaded the page, seconds over Tor. Now it keeps 2 pages (4 on phones with more than 4.5 GB of RAM).
+  - `ui.touch_activation.delay_ms` is 30 (was 100).
+  - App UI frames measured smooth: 0 janky, 90th percentile 10 ms.
+- **A launch crash introduced during this work, caught on the OPPO and fixed before handing over.**
+  - Error: "Cannot modify a state object in a read-only snapshot".
+  - Cause: the lazy `vpn` was first touched inside a `snapshotFlow` block.
+  - Rule: create lazy state holders before `snapshotFlow`.
+- **Tests.** `ErrorPagesTest` (4) added, and `YtPickTest` labels updated. `testDebugUnitTest` ran 76 tests: 0 failed, 1 skipped.
+- **Slow video over the VPN.** It's the network: the campus Wi-Fi blocks Tor, so Tor uses obfs4 or Snowflake. Playback works, and was checked on a test HLS stream over obfs4.
+
+**0.2.2:** R8 had removed ML Kit's `ComponentRegistrar` constructors, so the built-in Gemini Nano showed "not available" on the Motorola. Fixed with keep rules in `proguard-rules.pro`.
+
+**Not committed yet.** Commit, then push from the owner's terminal tab.
 
 ## What Dhaal is
 

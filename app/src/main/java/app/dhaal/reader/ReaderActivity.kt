@@ -57,8 +57,12 @@ class ReaderActivity : ComponentActivity() {
     private var volumeKeys = true
     private var keepOn = true
     private var cutoutTop = 0f
+    private var navBottom = 0f
+    private var navSides = ""
     private var ttsOn = false
     private var exitAsked = false
+    /** The reader page's bars are showing (then Android's are too). */
+    private var chromeShown = false
     /** The book went to the current page load (the page says hello until it gets it). */
     private var bookSent = false
     private var aiJob: Job? = null
@@ -116,7 +120,15 @@ class ReaderActivity : ComponentActivity() {
             frame.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             val top = c.top / resources.displayMetrics.density
-            if (top != cutoutTop) { cutoutTop = top; toPage(JSONObject().put("type", "insets").put("top", top)) }
+            // Android's own bars show with the reader's (chrome): the page keeps clear of them.
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val d = resources.displayMetrics.density
+            val bottom = nav.bottom / d
+            val sides = "${nav.left / d},${nav.right / d}"
+            if (top != cutoutTop || bottom != navBottom || sides != navSides) {
+                cutoutTop = top; navBottom = bottom; navSides = sides
+                toPage(JSONObject().put("type", "insets").put("top", top).put("bottom", bottom).put("left", nav.left / d).put("right", nav.right / d))
+            }
             insets
         }
 
@@ -166,7 +178,7 @@ class ReaderActivity : ComponentActivity() {
         when (m.optString("type")) {
             "hello" -> if (!bookSent) { bookSent = true; lifecycleScope.launch { sendBook() } }
             "closed" -> Unit
-            "exit" -> { exitAsked = false; finish() }
+            "exit" -> { exitAsked = false; closeToBrowser() }
             "meta" -> if (bookId > 0 && !private) lifecycleScope.launch {
                 library.setMeta(bookId, m.optString("title"), m.optString("author"), m.optString("language"), m.optString("cover").takeIf { it.isNotEmpty() && it != "null" })
             }
@@ -194,7 +206,8 @@ class ReaderActivity : ComponentActivity() {
             }
             "brightness" -> setBrightness(m.optDouble("value", -1.0))
             "keepOn" -> setKeepOn(m.optBoolean("on"))
-            "chrome" -> Unit
+            // The reader's own bars are up: Android's are shown too (its Back button with them).
+            "chrome" -> { chromeShown = m.optBoolean("visible"); immersive(!chromeShown) }
             "copy" -> {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Book", m.optString("text")))
             }
@@ -327,6 +340,18 @@ class ReaderActivity : ComponentActivity() {
     }
 
     // ---- phone controls -----------------------------------------------------------------------
+    /**
+     * Close the document and carry on browsing (owner, 26 Nov 2026): back to Dhaal's browser
+     * with its tabs as they were, even when the book was opened from the Library (finishing
+     * alone went back to the Library, a second screen to leave).
+     */
+    private fun closeToBrowser() {
+        runCatching {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        finish()
+    }
+
     private fun openInBrowser(url: String) {
         if (!url.startsWith("http")) return
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, MainActivity::class.java))
@@ -335,7 +360,10 @@ class ReaderActivity : ComponentActivity() {
     private fun immersive(on: Boolean) {
         val c = WindowCompat.getInsetsController(window, window.decorView)
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (on) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
+        // With the reader's bars up only Android's navigation buttons come back (its Back), not the
+        // status bar, which would sit over the reader's title.
+        if (on) c.hide(WindowInsetsCompat.Type.systemBars())
+        else { c.hide(WindowInsetsCompat.Type.statusBars()); c.show(WindowInsetsCompat.Type.navigationBars()) }
     }
 
     private fun setKeepOn(on: Boolean) {
@@ -388,7 +416,7 @@ class ReaderActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) immersive(true)
+        if (hasFocus) immersive(!chromeShown)
     }
 
     override fun onDestroy() {

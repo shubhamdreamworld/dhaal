@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.os.SystemClock
 import android.net.Uri
 import android.os.Environment
+import android.util.Log
 import android.webkit.URLUtil
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -112,29 +113,63 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun newTab(url: String = NEW_TAB, private: Boolean = false, parentId: Long? = null, select: Boolean = true): Tab =
         addTab(url, private, select, parentId = parentId)
 
-    private fun addTab(url: String, private: Boolean, select: Boolean, title: String = "", parentId: Long? = null, lazy: Boolean = false, session: GeckoSession? = null): Tab {
-        val s = session ?: GeckoSession(
-            GeckoSessionSettings.Builder()
-                .usePrivateMode(private)
-                .useTrackingProtection(true)
-                .suspendMediaWhenInactive(false) // keep audio playing when the tab is in the background
-                .allowJavascript(true)
-                .build(),
-        )
-        val tab = Tab(nextId++, s, private, url, title, parentId)
+    private fun newSession(private: Boolean) = GeckoSession(
+        GeckoSessionSettings.Builder()
+            .usePrivateMode(private)
+            .useTrackingProtection(true)
+            .suspendMediaWhenInactive(false) // keep audio playing when the tab is in the background
+            .allowJavascript(true)
+            .build(),
+    )
+
+    /** A tab with its delegates, not yet in the list. */
+    private fun prepareTab(url: String, private: Boolean, title: String, parentId: Long?, session: GeckoSession): Tab {
+        val tab = Tab(nextId++, session, private, url, title, parentId)
         attachDelegates(tab)
         shields.attach(tab)
         WebMedia.attach(getApplication(), tab)
-        // A restored tab that isn't shown stays out of the engine (no content process, no RAM)
-        // until it is selected.
-        val deferred = lazy && !select
-        if (!s.isOpen && !deferred) s.open(runtime)
+        return tab
+    }
+
+    private fun placeTab(tab: Tab, select: Boolean) {
+        val parentId = tab.parentId
         tabs.add(if (parentId != null) (tabs.indexOfFirst { it.id == parentId } + 1).coerceIn(0, tabs.size) else tabs.size, tab)
-        if (deferred) tab.lazyLoad = true else if (!tab.isNewTab && session == null) s.loadUri(url)
         if (select) select(tab.id)
         scheduleSave()
         scheduleUnload()
+    }
+
+    private fun addTab(url: String, private: Boolean, select: Boolean, title: String = "", parentId: Long? = null, lazy: Boolean = false): Tab {
+        val s = newSession(private)
+        val tab = prepareTab(url, private, title, parentId, s)
+        // A restored tab that isn't shown stays out of the engine (no content process, no RAM)
+        // until it is selected.
+        val deferred = lazy && !select
+        if (deferred) tab.lazyLoad = true else {
+            s.open(runtime)
+            if (!tab.isNewTab) s.loadUri(url)
+        }
+        placeTab(tab, select)
         return tab
+    }
+
+    /**
+     * A page opened a new window (target=_blank, window.open). The engine requires a session
+     * it hasn't been opened yet and opens it itself, and GeckoView refuses to show a session that
+     * isn't open. So the tab gets its delegates now, and joins the list (and the screen) once
+     * the engine has opened it. 0.2.2 opened it first, and every site that opens a popup (ad-heavy
+     * sites do it on almost every tap) crashed Dhaal: "Must use an unopened GeckoSession instance".
+     */
+    private fun popupTab(uri: String, parent: Tab): GeckoSession {
+        val child = newSession(parent.private)
+        val tab = prepareTab(uri, parent.private, "", parent.id, child)
+        viewModelScope.launch {
+            val until = SystemClock.elapsedRealtime() + 5_000
+            while (!child.isOpen && SystemClock.elapsedRealtime() < until) delay(10)
+            if (child.isOpen) placeTab(tab, select = true)
+            else Log.w("Dhaal", "popup for $uri was never opened by the engine")
+        }
+        return child
     }
 
     fun select(id: Long) {
@@ -143,7 +178,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         selected?.lastActive = now
         selectedId = id
         tab.lastActive = now
-        if (tab.lazyLoad) wake(tab)
+        if (tab.lazyLoad) wake(tab) else reloadIfBlocked(tab)
         selectedSession().setActive(true)
         tabs.filter { it.id != id && it.session.isOpen }.forEach { it.session.setActive(false) }
         findQuery = null
@@ -232,7 +267,30 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     var saveMediaAsk by mutableStateOf<SaveMediaAsk?>(null)
 
     init {
+        // "Pages open when it's ready": while the VPN connects the kill switch fails every request,
+        // so a page (or a video on it) opened then showed an error and stayed broken (found
+        // 26 Nov 2026, "I tried to play a video but it's not running"). Once Tor is on, those tabs
+        // load again: the one on screen now, the others when they are next selected.
+        // The VPN is created (and starts connecting, writing its state) here, outside the
+        // snapshotFlow: created inside its read-only snapshot it crashed Dhaal at launch.
+        val v = vpn
+        viewModelScope.launch {
+            androidx.compose.runtime.snapshotFlow { v.status }.collect { s ->
+                if (s != VpnStatus.On) return@collect
+                selected?.let(::reloadIfBlocked)
+            }
+        }
         Downloads.init(dhaal)
+    }
+
+    /** The tab loaded while the VPN's kill switch was on, and the VPN is on now: load it again. */
+    private fun reloadIfBlocked(t: Tab) {
+        if (!t.loadedWhileBlocked || vpn.status != VpnStatus.On) return
+        t.loadedWhileBlocked = false
+        if (t.session.isOpen && !t.isNewTab) reloadTab(t)
+    }
+
+    init {
         // The core extension saw media on a page: the toolbar shows the download badge.
         CoreLink.on("media+") { m ->
             val url = m.optString("url").substringBefore('#')
@@ -358,7 +416,13 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun forward() { selected?.session?.goForward() }
-    fun reload() { selected?.session?.reload() }
+    fun reload() { selected?.let(::reloadTab) }
+
+    /** Reload, or on Dhaal's error page, try the address that failed again. */
+    private fun reloadTab(t: Tab) {
+        val failed = t.failedUrl
+        if (failed != null) t.session.loadUri(failed) else t.session.reload()
+    }
     fun stop() { selected?.session?.stop() }
 
     fun toggleDesktop() {
@@ -421,7 +485,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fetchRemote(q: String): List<String> = runCatching {
         val template = prefs.value.engine.suggestUrl ?: return emptyList()
-        val c = URL(template.replace("{q}", Uri.encode(q))).openConnection() as HttpURLConnection
+        // With the VPN on, suggestions go through Tor like everything else, and not at all until it
+        // is connected (26 Nov 2026: they used a bare connection, so with the VPN on what you typed
+        // still reached the search engine from the phone's own address).
+        val v = vpn
+        if (v.enabled && v.status != VpnStatus.On) return emptyList()
+        val url = URL(template.replace("{q}", Uri.encode(q)))
+        val c = (if (v.enabled) url.openConnection(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", Vpn.SOCKS_PORT)))
+            else url.openConnection()) as HttpURLConnection
         c.connectTimeout = 4000
         c.readTimeout = 4000
         val body = c.inputStream.bufferedReader().readText()
@@ -437,6 +508,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val s = tab.session
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                if (vpn.enabled && vpn.status != VpnStatus.On && url.startsWith("http")) tab.loadedWhileBlocked = true
                 tab.loading = true
                 tab.lastScrollY = 0
                 tab.pageStarts++
@@ -472,6 +544,9 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null || url == "about:blank" && tab.isNewTab) return
+                // Dhaal's error page keeps the address that failed in the bar (Reload tries it again).
+                if (url.startsWith(ErrorPages.PREFIX)) { tab.failedUrl?.let { tab.url = it }; return }
+                tab.failedUrl = null
                 tab.url = url
                 // The tracking-protection exception for this site arrives with the location change.
                 tab.trackingPermission = perms.firstOrNull { it.permission == org.mozilla.geckoview.GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
@@ -516,10 +591,18 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             // target=_blank and window.open: a new tab right after this one.
-            override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-                val child = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(tab.private).useTrackingProtection(true).suspendMediaWhenInactive(false).build())
-                addTab(uri, tab.private, select = true, parentId = tab.id, session = child)
-                return GeckoResult.fromValue(child)
+            override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? =
+                GeckoResult.fromValue(popupTab(uri, tab))
+
+            // A page that didn't load: say why, with Try again (ErrorPages). GeckoView has no error
+            // page of its own: it left a blank page titled about:blank.
+            override fun onLoadError(session: GeckoSession, uri: String?, error: org.mozilla.geckoview.WebRequestError): GeckoResult<String>? {
+                val connecting = vpn.enabled && vpn.status != VpnStatus.On
+                val kind = ErrorPages.kind(error.category, error.code, connecting)
+                Log.w("Dhaal", "load failed: ${uri?.substringBefore('?')} category=${error.category} code=${error.code} -> $kind")
+                if (uri != null && uri.startsWith("http")) { tab.failedUrl = uri; tab.url = uri }
+                if (kind == "vpn") tab.loadedWhileBlocked = true
+                return GeckoResult.fromValue(ErrorPages.uri(uri, kind, error.code))
             }
         }
         s.contentDelegate = object : GeckoSession.ContentDelegate {

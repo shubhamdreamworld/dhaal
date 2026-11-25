@@ -84,12 +84,17 @@ object PrivacyLockdown {
             // (5 tabs = 7 content processes of 60-250 MB each on the OPPO test phone); now only
             // "high value" sites (ones you log in to, or that ask for it) get their own process
             // and the rest share GeckoView's 2 web processes. Also no spare process started in
-            // advance, no frozen copies of pages you left (bfcache: Back reloads them from the
-            // disk cache instead), and a smaller decoded-image cache per process.
+            // advance, only a few frozen copies of pages you left (bfcache, below), and a smaller
+            // decoded-image cache per process.
             val ramGb = totalRamGb(context)
             add("fission.webContentIsolationStrategy" to 2) // 0 nothing, 1 everything, 2 high-value sites
             add("dom.ipc.processPrelaunch.enabled" to false)
-            add("browser.sessionhistory.max_total_viewers" to 0)
+            // A few pages you just left stay ready, so Back is instant (owner, 26 Nov 2026: "touch
+            // sensitivity is very bad ... don't feel we touched it"). With none kept, every Back
+            // loaded the page again, seconds over Tor, as if the tap had been missed.
+            add("browser.sessionhistory.max_total_viewers" to if (ramGb <= 4.5) 2 else 4)
+            // A pressed link or button on a page looks pressed after 30 ms instead of 100 ms.
+            add("ui.touch_activation.delay_ms" to 30)
             add("image.mem.surfacecache.max_size_kb" to if (ramGb <= 4.5) 65536 else 131072) // 64 / 128 MB
             add("network.http.max-persistent-connections-per-server" to 10)
             add("network.http.http3.enable" to true)

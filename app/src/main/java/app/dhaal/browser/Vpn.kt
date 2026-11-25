@@ -128,7 +128,47 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
                 waiting.forEach { it() }
                 waiting.clear()
             }, { e -> Log.e("Vpn", "Dhaal core extension failed to install", e) })
-        if (enabled) connect() else setProxy(direct())
+        if (enabled) resume() else setProxy(direct())
+    }
+
+    /**
+     * Dhaal (re)starts with the VPN on. Tor runs in its own process and outlives this one
+     * ([DhaalTorService]); if it is still there and connected, Dhaal simply uses it again: no
+     * new connection, no waiting. 0.2.2 always killed it and started over (found 26 Nov 2026: a
+     * crash, then "the VPN has to connect again").
+     */
+    private fun resume() {
+        setProxy(JSONObject().put("type", "block"))
+        status = VpnStatus.Connecting
+        message = "Connecting…"
+        scope.launch {
+            val ready = torProcessAlive() && withContext(Dispatchers.IO) {
+                val done = runCatching { torLog.readLines().lastOrNull { "Bootstrapped" in it } }.getOrNull()?.contains("Bootstrapped 100%") == true
+                done && runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", SOCKS_PORT), 1000) } }.isSuccess
+            }
+            if (!enabled) return@launch
+            if (!ready) { connect(); return@launch }
+            startTorService()
+            bound = context.bindService(torIntent, connection, Context.BIND_AUTO_CREATE)
+            setProxy(JSONObject().put("type", "socks").put("port", SOCKS_PORT))
+            status = VpnStatus.On
+            message = ""
+            progress = 100
+            Log.i("Vpn", "Tor was still connected: using it again")
+        }
+    }
+
+    private fun torProcessAlive(): Boolean {
+        val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return false
+        return am.runningAppProcesses?.any { it.processName == "${context.packageName}:tor" } == true
+    }
+
+    private val torIntent get() = Intent(context, DhaalTorService::class.java)
+
+    /** Started, not only bound, so Tor keeps running when this process ends. */
+    private fun startTorService() {
+        runCatching { androidx.core.content.ContextCompat.startForegroundService(context, torIntent) }
+            .onFailure { Log.w("Vpn", "Tor couldn't be started in the foreground; it runs while Dhaal is open", it) }
     }
 
     /** Runs [block] once the core extension is installed. */
@@ -204,10 +244,18 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
 
     // ---- Tor -----------------------------------------------------------------------------
 
-    // Tor runs in Dhaal's ":tor" process; the binding only keeps it alive.
+    // Tor runs in Dhaal's ":tor" process, started as [DhaalTorService]; the binding tells us when
+    // that process ends.
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {}
-        override fun onServiceDisconnected(name: ComponentName) {}
+
+        // The ":tor" process ended while the VPN is on (Android needed the memory): connect again,
+        // with pages blocked meanwhile, as when switching it on.
+        override fun onServiceDisconnected(name: ComponentName) {
+            if (!enabled || !bound) return
+            Log.w("Vpn", "Tor stopped unexpectedly; reconnecting")
+            connect()
+        }
     }
 
     private fun startTor(r: TorRoute) {
@@ -226,7 +274,8 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
                 )
             }
             if (!enabled) return@launch
-            bound = context.bindService(Intent(context, TorService::class.java), connection, Context.BIND_AUTO_CREATE)
+            startTorService()
+            bound = context.bindService(torIntent, connection, Context.BIND_AUTO_CREATE)
             if (!bound) { status = VpnStatus.Error; message = "Couldn't start Tor"; return@launch }
             watch()
         }
@@ -338,6 +387,8 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
     private fun stopTor(keepTransports: Boolean = false) {
         if (bound) runCatching { context.unbindService(connection) }
         bound = false
+        // No longer "started", so Android doesn't bring it back after the process is ended.
+        runCatching { context.stopService(torIntent) }
         val am = context.getSystemService(android.app.ActivityManager::class.java)
         am?.runningAppProcesses?.filter { it.processName == "${context.packageName}:tor" }?.forEach { android.os.Process.killProcess(it.pid) }
         if (!keepTransports) {

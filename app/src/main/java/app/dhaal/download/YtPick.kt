@@ -27,16 +27,32 @@ data class YtStream(
 data class YtVideoChoice(val height: Int, val fps: Int, val video: YtStream, val audio: YtStream?) {
     val ext: String get() = video.ext
     val size: Long get() = if (video.size > 0) video.size + (audio?.size ?: 0) else 0
+    /** "720p · MP4 · ~85 MB": the file type is named, since a WebM (all YouTube offers above 1080p) doesn't play everywhere. */
     val label: String
-        get() = "${height}p" + (if (fps > 30) fps.toString() else "") + (if (size > 0) " · ~" + MediaTypes.size(size) else "")
+        get() = "${height}p" + (if (fps > 30) fps.toString() else "") + " · " + (if (ext == "mp4") "MP4" else ext.uppercase()) +
+            (if (size > 0) " · ~" + MediaTypes.size(size) else "")
 }
 
-/** A saveable sound track. */
+/**
+ * A saveable sound track, named for what it means to the listener (owner, 26 Nov 2026: "opus
+ * 0 kbps m4a 0 kbps ... totally unrelatable"): "High quality · 160 kbps · 3 MB", with the
+ * file type last and M4A marked as the one every phone and car plays.
+ */
 data class YtAudioChoice(val audio: YtStream) {
     val ext: String get() = audio.ext
     val label: String
-        get() = (if (audio.ext == "opus" || audio.ext == "webm") "Opus" else "M4A") + " · ${audio.bitrate / 1000} kbps" +
-            (if (audio.size > 0) " · " + MediaTypes.size(audio.size) else "")
+        get() {
+            val kbps = audio.bitrate / 1000
+            val quality = when {
+                kbps >= 120 -> "High quality"
+                kbps >= 64 -> "Medium quality"
+                kbps > 0 -> "Small file"
+                else -> "Sound"
+            }
+            val type = if (audio.ext == "m4a") "M4A, plays everywhere" else "Opus"
+            return (if (audio.secondaryAudio) "Dubbed · " else "") + quality + (if (kbps > 0) " · $kbps kbps" else "") +
+                (if (audio.size > 0) " · " + MediaTypes.size(audio.size) else "") + " · " + type
+        }
 }
 
 data class YtOffer(val title: String, val durationSec: Double, val videos: List<YtVideoChoice>, val audios: List<YtAudioChoice>)

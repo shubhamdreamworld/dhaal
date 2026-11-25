@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -123,7 +124,10 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
         page = runCatching { MediaFinder.find(tab, ask.src) }.getOrElse { PageMedia(emptyList(), false, false, false, false) }
     }
     val pageUrl = tab.url.takeIf { it.startsWith("http") }
-    fun save(m: FoundMedia, audioOnly: Boolean, quality: Quality? = null) {
+    // Several things on one page (owner, 26 Nov 2026: "no multiple downloads option"): the sheet
+    // stays open after each save and marks what is already saving; "Save all" takes them all.
+    val saving = remember(tab.id, ask) { mutableStateListOf<String>() }
+    fun save(m: FoundMedia, audioOnly: Boolean, quality: Quality? = null, close: Boolean = (page?.items?.size ?: 0) <= 1) {
         Downloads.rememberChoice(pageUrl, audioOnly)
         // A link with no name of its own keeps the file's name, not the page's (every file of a
         // page would otherwise be called after it).
@@ -139,7 +143,8 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
             SaveRequest(m.kind, m.url, audioOnly, m.title, pageUrl, tab.private, mime = m.mime, quality = quality?.id)
         }
         vm.saveMedia(r)
-        onDismiss()
+        saving += m.url
+        if (close) onDismiss()
     }
     val preferAudio = Downloads.defaultAudioOnly(pageUrl)
     val scheme = MaterialTheme.colorScheme
@@ -165,13 +170,29 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
                         p.youtube -> "Open a video on YouTube (a watch, Shorts or youtu.be page), then tap Save video / audio."
                         p.protected -> "This video is protected and can't be saved."
                         p.hiddenPlayer -> "This player hides its video. Play it for a few seconds, then tap Look again."
-                        else -> "No videos or music found on this page yet. Play the video or song first, then tap Look again."
+                        else -> "No video is playing on this page. On a page that lists videos, open one (tap it), let it start, then tap Save. Each video's own page can be saved."
                     },
                     locked = p.protected && !p.youtube,
                 )
-                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-                    items(p.items, key = { it.url }) { m -> MediaRow(m, preferAudio, onSave = ::save) }
-                    if (p.protected) item { Notice("A video on this page is protected and can't be saved.", locked = true) }
+                else -> {
+                    val savable = p.items.filter { !it.protected && !it.live && it.kind != MediaKind.YouTube }
+                    val left = savable.filter { it.url !in saving }
+                    if (savable.size >= 2) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${savable.size} found", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Button(enabled = left.isNotEmpty(), onClick = {
+                                left.forEach { save(it, audioOnly = it.audio || preferAudio == true, close = false) }
+                                onOpenDownloads()
+                            }) {
+                                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text(if (left.size == savable.size) "Save all" else "Save the other ${left.size}")
+                            }
+                        }
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+                        items(p.items, key = { it.url }) { m -> MediaRow(m, preferAudio, saving = m.url in saving, onSave = { a, b, c -> save(a, b, c) }) }
+                        if (p.protected) item { Notice("A video on this page is protected and can't be saved.", locked = true) }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -222,7 +243,7 @@ private fun describe(m: FoundMedia): String {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MediaRow(m: FoundMedia, preferAudio: Boolean?, onSave: (FoundMedia, Boolean, Quality?) -> Unit) {
+private fun MediaRow(m: FoundMedia, preferAudio: Boolean?, saving: Boolean, onSave: (FoundMedia, Boolean, Quality?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var choose by remember(m.url) { mutableStateOf(false) }
     var chooseAudio by remember(m.url) { mutableStateOf(false) }
@@ -239,6 +260,7 @@ private fun MediaRow(m: FoundMedia, preferAudio: Boolean?, onSave: (FoundMedia, 
             }
         }
         Spacer(Modifier.height(8.dp))
+        if (saving) Text("Saving: see Downloads", style = MaterialTheme.typography.labelLarge, color = scheme.primary, modifier = Modifier.padding(bottom = 6.dp))
         when {
             m.protected -> Text("This video is protected and can't be saved.", style = MaterialTheme.typography.bodyMedium, color = scheme.error)
             m.live -> Text("This is a live stream. It can't be saved.", style = MaterialTheme.typography.bodyMedium, color = scheme.error)

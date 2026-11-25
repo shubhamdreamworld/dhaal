@@ -83,6 +83,10 @@ class Tab(
     var pageStarts by mutableStateOf(0)
     /** Last scroll position Gecko reported (CSS px), for the toolbar's scroll deltas. */
     var lastScrollY = 0
+    /** A page started loading while the VPN was still connecting (its requests were blocked): reloaded once it is on. */
+    var loadedWhileBlocked = false
+    /** The address whose load failed (Dhaal's error page is showing for it). */
+    var failedUrl: String? = null
 
     val isNewTab: Boolean get() = url == NEW_TAB
     val displayHost: String

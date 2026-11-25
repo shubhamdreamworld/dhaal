@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Page didn't load</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f9; --fg: #17171c; --muted: #5d5d6b; --card: #fff; --accent: #7c6cff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0e0f14; --fg: #ececf1; --muted: #a0a0ad; --card: #1a1b22; } }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, Roboto, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 18vh 22px 40px; }
+  .icon { font-size: 44px; line-height: 1; }
+  h1 { font-size: 22px; margin: 14px 0 8px; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  .url { font: 13px/1.4 ui-monospace, monospace; background: var(--card); padding: 10px 12px; border-radius: 12px; word-break: break-all; color: var(--fg); margin: 16px 0; }
+  button { appearance: none; border: 0; border-radius: 22px; padding: 12px 22px; font: 600 15px system-ui, sans-serif; background: var(--accent); color: #fff; }
+  button:active { filter: brightness(.9); }
+  .code { font-size: 12px; margin-top: 22px; opacity: .7; }
+</style>
+</head>
+<body>
+<main>
+  <div class="icon" id="icon">⚠️</div>
+  <h1 id="title">This page didn't load</h1>
+  <p id="text"></p>
+  <div class="url" id="url"></div>
+  <button id="retry" hidden>Try again</button>
+  <p class="code" id="code"></p>
+</main>
+<script src="error.js"></script>
+</body>
+</html>

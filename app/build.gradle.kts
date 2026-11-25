@@ -1,4 +1,4 @@
-import java.util.Properties
+﻿import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -30,8 +30,8 @@ android {
         applicationId = "app.dhaal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 5
+        versionName = "0.2.3"
     }
 
     // GeckoView ships native code for every CPU (~90 MB each): one APK per CPU for releases,
