@@ -25,6 +25,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +39,9 @@ import app.dhaal.download.StoreTarget
 import app.dhaal.reader.ReaderLink
 import app.dhaal.ui.DhaalTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import app.dhaal.reader.ReaderTts
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -50,11 +53,15 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /** One state of the document: undo goes back to the one before. */
 data class PdfVersion(val file: File, val password: String?)
+
+/** A highlight, drawing or note on page [page]; [rect] is its box in the page's own points. */
+data class PdfNote(val page: Int, val kind: String, val rect: FloatArray, val text: String, val by: String)
 
 /** One line of the PDF's own contents list; [page] is -1 when it leads nowhere. */
 data class ContentsRow(val title: String, val depth: Int, val page: Int)
@@ -68,7 +75,8 @@ data class ContentsRow(val title: String, val depth: Int, val page: Int)
  */
 class PdfActivity : ComponentActivity() {
     private val dhaal get() = application as DhaalApp
-    private val rid = "pdf-" + System.nanoTime().toString(36)
+    /** Names this screen and its folder of working copies; the same again when Android brings the screen back. */
+    private lateinit var rid: String
     private val dir by lazy { File(cacheDir, "pdf/$rid").apply { mkdirs() } }
     lateinit var session: GeckoSession
         private set
@@ -87,6 +95,10 @@ class PdfActivity : ComponentActivity() {
     /** Changed since it was opened or last saved. */
     var unsaved by mutableStateOf(false)
         private set
+    /** Something was typed or ticked in the PDF's own form; [settled] puts it in the file. */
+    private var filled = false
+    /** The highlight or note that was tapped. */
+    var note by mutableStateOf<PdfNote?>(null)
     var name by mutableStateOf("")
         private set
     var pages by mutableIntStateOf(0)
@@ -128,6 +140,8 @@ class PdfActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
         private = intent.getBooleanExtra(EXTRA_PRIVATE, false)
+        rid = savedInstanceState?.getString("rid") ?: ((if (private) PRIVATE_DIR else "pdf-") + System.nanoTime().toString(36))
+        if (savedInstanceState != null) dir.setLastModified(System.currentTimeMillis()) // in use again: [tidy] leaves it
         if (private) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         session = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(private).allowJavascript(true).build())
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
@@ -150,7 +164,26 @@ class PdfActivity : ComponentActivity() {
             // The paper is white or black; the bars around it are Dhaal's dark ones in every theme but Light.
             DhaalTheme(p.theme, private) { PdfScreen(this) }
         }
-        handle(intent)
+        if (savedInstanceState == null || !restore(savedInstanceState)) handle(intent)
+    }
+
+    // Android may end the app behind another one: the document, its changes and the page come back.
+    // Never the password: that is asked again.
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString("rid", rid)
+        val v = version ?: return
+        out.putStringArrayList("files", ArrayList((history + v).map { it.file.absolutePath }))
+        out.putString("name", name); out.putInt("page", page); out.putBoolean("unsaved", unsaved)
+    }
+
+    private fun restore(b: Bundle): Boolean {
+        val files = b.getStringArrayList("files")?.map(::File)?.filter { it.isFile }.orEmpty()
+        if (files.isEmpty()) return false
+        history.clear(); history += files.dropLast(1).map { PdfVersion(it, null) }
+        name = b.getString("name").orEmpty(); unsaved = b.getBoolean("unsaved")
+        show(PdfVersion(files.last(), null), at = b.getInt("page"))
+        return true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -162,7 +195,7 @@ class PdfActivity : ComponentActivity() {
         val path = i.getStringExtra(EXTRA_FILE)
         @Suppress("DEPRECATION") val uri = i.data ?: i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
         when {
-            path != null -> adopt(i.getStringExtra(EXTRA_NAME) ?: File(path).name) { out -> File(path).let { f -> f.copyTo(out, true); f.delete() } }
+            path != null && File(path).isFile -> adopt(i.getStringExtra(EXTRA_NAME) ?: File(path).name) { out -> File(path).let { f -> f.copyTo(out, true); f.delete() } }
             uri != null -> openUri(uri)
         }
     }
@@ -188,7 +221,8 @@ class PdfActivity : ComponentActivity() {
         fill(f)
         withContext(Dispatchers.Main) {
             name = title.removeSuffix(".pdf").removeSuffix(".PDF").ifBlank { "Document" }
-            history.clear(); unsaved = made // one Dhaal just made exists nowhere else yet
+            stopReading()
+            history.clear(); filled = false; unsaved = made // one Dhaal just made exists nowhere else yet
             show(PdfVersion(f, null), at = if (private) 0 else places.getInt(placeKey(f), 0))
         }
     }
@@ -203,7 +237,7 @@ class PdfActivity : ComponentActivity() {
     /** Puts [v] on the screen at page [at]. */
     private fun show(v: PdfVersion, at: Int = page) {
         version = v
-        page = at; pages = 0; selected = 0; found = null; passwordAsk = null; triedPassword = null
+        page = at; pages = 0; selected = 0; found = null; passwordAsk = null; triedPassword = null; note = null
         sendFile()
     }
 
@@ -244,6 +278,12 @@ class PdfActivity : ComponentActivity() {
             }
             "pdf.page" -> { page = m.optInt("page"); remember() }
             "pdf.tap" -> bars = !bars
+            "pdf.filled" -> { filled = true; unsaved = true }
+            "pdf.note" -> {
+                val o = JSONObject(m.optString("json")); val r = o.getJSONArray("rect")
+                note = PdfNote(m.optInt("page"), o.optString("kind"), FloatArray(4) { r.getDouble(it).toFloat() }, o.optString("text").trim(), o.optString("by").trim())
+            }
+            "pdf.saved" -> parts[m.optInt("id")]?.trySend(m)
             "pdf.selected" -> selected = m.optInt("chars")
             "pdf.found" -> found = m.optInt("at") to m.optInt("total")
             "pdf.link" -> openLink(m.optString("url"))
@@ -252,17 +292,45 @@ class PdfActivity : ComponentActivity() {
                 if (!m.optBoolean("wrong") && known != null) toPage("pdf.unlock", "password" to known) else passwordAsk = m.optBoolean("wrong")
             }
             "pdf.error" -> { problem = m.optString("text"); version = null }
-            "pdf.selection", "pdf.text", "pdf.outline" -> asked.remove(m.optInt("id"))?.complete(m)
+            "pdf.selection", "pdf.text", "pdf.outline", "pdf.sentences" -> asked.remove(m.optInt("id"))?.complete(runCatching { JSONObject(m.optString("json")) }.getOrDefault(JSONObject()))
         }
     }
 
-    private suspend fun ask(type: String, ms: Long = 60_000): JSONObject? {
+    private suspend fun ask(type: String, ms: Long = 60_000, vararg more: Pair<String, Any?>): JSONObject? {
         val id = ids.incrementAndGet()
         val d = CompletableDeferred<JSONObject>()
         asked[id] = d
-        toPage(type, "id" to id)
+        withContext(Dispatchers.Main) { toPage(type, "id" to id, *more) }
         return withTimeoutOrNull(ms) { d.await() }.also { asked.remove(id) }
     }
+
+    /** Pieces of a filled-in form on their way from the page. */
+    private val parts = ConcurrentHashMap<Int, Channel<JSONObject>>()
+
+    /** The document as it is now: what was filled in is put in the file first. Off the main thread. */
+    private suspend fun settled(): PdfVersion? {
+        val v = version ?: return null
+        if (!filled) return v
+        val id = ids.incrementAndGet()
+        val inbox = Channel<JSONObject>(Channel.UNLIMITED).also { parts[id] = it }
+        val out = temp()
+        try {
+            withContext(Dispatchers.Main) { filled = false; toPage("pdf.filled?", "id" to id) }
+            out.outputStream().use { o ->
+                var i = 0
+                do {
+                    val m = withTimeoutOrNull(60_000) { inbox.receive() }
+                    if (m == null || m.optInt("n") == 0) throw PdfProblem("What you filled in couldn't be saved in this PDF.")
+                    o.write(Base64.decode(m.optString("data"), Base64.DEFAULT))
+                } while (++i < m.optInt("n"))
+            }
+        } catch (e: Throwable) { filled = true; out.delete(); throw e } finally { parts.remove(id) }
+        // The page on the screen already shows it: nothing to load again.
+        return withContext(Dispatchers.Main) { keep(v); PdfVersion(out, v.password).also { version = it } }
+    }
+
+    /** Panels that work on a picture of the page open with what was filled in on it. */
+    fun settle(then: () -> Unit) { if (!filled) then() else work("Keeping what you filled in…") { settled(); withContext(Dispatchers.Main) { then() } } }
 
     fun unlock(password: String) { triedPassword = password; passwordAsk = null; toPage("pdf.unlock", "password" to password) }
     fun goTo(i: Int) { toPage("pdf.goto", "page" to i) }
@@ -312,22 +380,30 @@ class PdfActivity : ComponentActivity() {
 
     /** A tool that makes a new version of the document. [password] when the new one has another. */
     private fun change(label: String, at: Int? = null, password: (String?) -> String? = { it }, tool: (PdfVersion, File) -> Unit) {
-        val v = version ?: return
+        if (version == null) return
+        stopReading()
         work(label) {
+            val v = settled() ?: return@work
             val out = temp()
             tool(v, out)
             withContext(Dispatchers.Main) {
-                history += v
-                // Undo goes back ten steps; older copies are let go, the first (the original) is kept.
-                if (history.size > 11) history.removeAt(1).file.delete()
+                keep(v)
                 unsaved = true
                 show(PdfVersion(out, password(v.password)), at ?: page)
             }
         }
     }
 
+    /** Undo goes back ten steps; older copies are let go, the first (the original) is kept. */
+    private fun keep(v: PdfVersion) {
+        history += v
+        if (history.size > 11) history.removeAt(1).file.delete()
+    }
+
     fun undo() {
         val last = history.removeLastOrNull() ?: return
+        stopReading()
+        filled = false
         version?.file?.delete()
         unsaved = history.isNotEmpty()
         show(last)
@@ -346,7 +422,7 @@ class PdfActivity : ComponentActivity() {
         toast("${MediaTypes.size(before)} → ${MediaTypes.size(out.length())}")
     }
 
-    fun highlight(rgb: Int) {
+    fun mark(kind: MarkKind, rgb: Int) {
         lifecycleScope.launch {
             val marks = ask("pdf.selection?", 10_000)?.optJSONArray("marks") ?: return@launch
             val list = List(marks.length()) { i ->
@@ -354,9 +430,17 @@ class PdfActivity : ComponentActivity() {
                 PageMark(o.getInt("page"), List(r.length()) { k -> r.getJSONArray(k).let { a -> FloatArray(4) { a.getDouble(it).toFloat() } } })
             }
             if (list.isEmpty()) { toast("Select some words first"); return@launch }
-            change("Highlighting…") { v, out -> PdfTools.highlight(v.file, v.password, list, rgb, out) }
+            change(if (kind == MarkKind.Highlight) "Highlighting…" else "Marking…") { v, out -> PdfTools.mark(v.file, v.password, list, kind, rgb, out) }
         }
     }
+
+    fun write(index: Int, lines: List<PenLine>, words: List<PageWords>) = change("Writing on the page…", at = index) { v, out -> PdfTools.write(v.file, v.password, index, lines, words, out) }
+    fun removeNote(n: PdfNote) = change("Removing it…") { v, out -> PdfTools.removeNote(v.file, v.password, n.page, n.rect, out) }
+
+    // ---- your signature, kept only if you say so (in Dhaal's own storage, which no other app can read) ----
+    private val kept get() = File(filesDir, "signature.png")
+    fun keptSignature(): Bitmap? = if (private || !kept.isFile) null else android.graphics.BitmapFactory.decodeFile(kept.path)
+    fun keepSignature(b: Bitmap?) { if (b == null) kept.delete() else kept.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
 
     private fun join(uris: List<Uri>) {
         val v = version
@@ -368,13 +452,22 @@ class PdfActivity : ComponentActivity() {
         else adopt(title, made = true) { out -> PdfTools.merge(files(null), out) }
     }
 
-    private fun photosToPdf(uris: List<Uri>) =
-        adopt("Photos", made = true) { out -> PdfTools.fromPhotos(uris.map { u -> { PdfTools.readPhoto { contentResolver.openInputStream(u) } } }, out) }
+    /** Photos as pages: after the open document's own, or a new document when nothing is open. */
+    private fun photosToPdf(uris: List<Uri>) {
+        fun make(out: File) = PdfTools.fromPhotos(uris.map { u -> { PdfTools.readPhoto { contentResolver.openInputStream(u) } } }, out)
+        if (version == null) adopt("Photos", made = true) { make(it) }
+        else change("Adding photos…", at = pages, password = { null }) { v, out ->
+            val f = temp()
+            make(f)
+            PdfTools.merge(listOf(v.file to v.password, f to null), out)
+            f.delete()
+        }
+    }
 
     /** A new file from some pages, saved next to the other downloads; the open document stays. */
     fun extract(indexes: List<Int>) = withStorage {
-        val v = version ?: return@withStorage
         work("Saving pages…") {
+            val v = settled() ?: return@work
             val out = temp()
             PdfTools.arrange(v.file, v.password, indexes.map { PagePick(it) }, out)
             store(out, "$name (${indexes.size} pages).pdf", "application/pdf")
@@ -383,8 +476,8 @@ class PdfActivity : ComponentActivity() {
     }
 
     fun split(every: Int) = withStorage {
-        val v = version ?: return@withStorage
         work("Splitting…") {
+            val v = settled() ?: return@work
             val parts = PdfTools.split(v.file, v.password, every) { temp() }
             parts.forEachIndexed { i, f -> store(f, "$name (part ${i + 1}).pdf", "application/pdf") }
             toast("${parts.size} files saved in Downloads/${StoreTarget.FOLDER}")
@@ -392,9 +485,8 @@ class PdfActivity : ComponentActivity() {
     }
 
     fun toPhotos() = withStorage {
-        val v = version ?: return@withStorage
         work("Saving pages as photos…") {
-            val f = plain(v)
+            val f = plain(settled() ?: return@work)
             ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 PdfRenderer(fd).use { r ->
                     for (i in 0 until r.pageCount) {
@@ -452,8 +544,8 @@ class PdfActivity : ComponentActivity() {
     fun saveText() = saveText.launch(MediaTypes.fileName(name, "", "txt"))
 
     private fun writeTo(uri: Uri) {
-        val v = version ?: return
         work("Saving…") {
+            val v = settled() ?: return@work
             (contentResolver.openOutputStream(uri, "wt") ?: throw PdfProblem("Couldn't save there.")).use { o -> v.file.inputStream().use { it.copyTo(o) } }
             withContext(Dispatchers.Main) { unsaved = false }
             toast("Saved")
@@ -462,16 +554,16 @@ class PdfActivity : ComponentActivity() {
 
     private fun writeText(uri: Uri) {
         work("Reading the text…") {
-            val text = withContext(Dispatchers.Main) { ask("pdf.text?", 120_000) }?.optString("text").orEmpty()
-            if (text.isBlank()) throw PdfProblem("There is no text in this PDF: its pages are pictures (a scan).")
+            val text = ask("pdf.text?", 120_000)?.optString("text").orEmpty()
+            if (text.isBlank()) throw PdfProblem(NO_TEXT)
             (contentResolver.openOutputStream(uri, "wt") ?: throw PdfProblem("Couldn't save there.")).use { it.write(text.toByteArray()) }
             toast("Text saved")
         }
     }
 
     fun share() {
-        val v = version ?: return
         work("Preparing…") {
+            val v = settled() ?: return@work
             val f = File(cacheDir, "shared/" + MediaTypes.fileName(name, "", "pdf")).apply { parentFile?.mkdirs() }
             v.file.copyTo(f, true)
             val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
@@ -484,9 +576,8 @@ class PdfActivity : ComponentActivity() {
     }
 
     fun print() {
-        val v = version ?: return
         work("Preparing…") {
-            val f = plain(v)
+            val f = plain(settled() ?: return@work)
             withContext(Dispatchers.Main) {
                 getSystemService(PrintManager::class.java).print(name, object : PrintDocumentAdapter() {
                     override fun onLayout(old: PrintAttributes?, new: PrintAttributes?, cancel: CancellationSignal?, cb: LayoutResultCallback, extras: Bundle?) {
@@ -502,6 +593,91 @@ class PdfActivity : ComponentActivity() {
         }
     }
 
+    // ---- reading aloud (Android's own voice; the sentence being read is coloured on the page) ------------
+    /** Reading (it may be [paused]). */
+    var reading by mutableStateOf(false)
+        private set
+    var paused by mutableStateOf(false)
+        private set
+    var speed by mutableFloatStateOf(1f)
+        private set
+    private var lines = emptyList<String>()
+    private var line = 0
+    private var readPage = 0
+    private var voiceLang = ""
+    private var turn = 0
+    private var fetching: Job? = null
+    private var voice: ReaderTts? = null
+    private fun voice() = voice ?: ReaderTts(
+        this,
+        onMark = { t, n -> if (t == turn && reading) { line = n.toInt(); toPage("pdf.say", "n" to line) } },
+        onDone = { t -> if (t == turn && reading && !paused) readFrom(readPage + 1) },
+        onStopped = { why -> stopReading(); toast(why) },
+    ).also { voice = it }
+
+    fun readAloud() {
+        speed = getSharedPreferences("pdf", MODE_PRIVATE).getFloat("speed", 1f)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        reading = true; paused = false; bars = true
+        readFrom(page, first = true)
+    }
+
+    /** From page [from] on, passing over pages without words; [last] starts at the page's last sentence. */
+    private fun readFrom(from: Int, first: Boolean = false, last: Boolean = false) {
+        fetching?.cancel()
+        fetching = lifecycleScope.launch {
+            for (i in from until pages) {
+                val a = ask("pdf.sentences?", 20_000, "page" to i) ?: break
+                val s = a.optJSONArray("sentences") ?: break
+                if (s.length() == 0) continue
+                readPage = i; lines = List(s.length()) { s.getString(it) }
+                voiceLang = when (val l = a.optString("lang")) {
+                    // Latin letters: the phone's own language, or English on a phone set to an Indian one.
+                    "" -> if (Locale.getDefault().language in INDIAN) "en-IN" else Locale.getDefault().toLanguageTag()
+                    "ur" -> "ur-PK"
+                    else -> "$l-IN"
+                }
+                speak(if (last) lines.lastIndex else 0)
+                return@launch
+            }
+            stopReading()
+            if (first) problem = if (from == 0) NO_TEXT else "There are no words from this page on."
+        }
+    }
+
+    private fun speak(from: Int) {
+        line = from; paused = false
+        turn++
+        voice().speak(turn, voiceLang, lines.drop(from).mapIndexed { k, t -> "${from + k}" to t }, speed, 1f)
+    }
+
+    fun pauseReading() { if (paused) speak(line) else { paused = true; turn++; voice?.stop() } }
+    fun skipReading(step: Int) {
+        when (val to = line + step) {
+            in lines.indices -> speak(to)
+            -1 -> if (readPage > 0) readFrom(readPage - 1, last = true)
+            else -> readFrom(readPage + 1)
+        }
+    }
+    fun nextSpeed() {
+        speed = SPEEDS.firstOrNull { it > speed + 0.01f } ?: SPEEDS.first()
+        getSharedPreferences("pdf", MODE_PRIVATE).edit().putFloat("speed", speed).apply()
+        if (reading && !paused) speak(line)
+    }
+    fun stopReading() {
+        if (!reading) return
+        reading = false; paused = false; turn++
+        fetching?.cancel()
+        voice?.stop()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        toPage("pdf.say", "n" to -1)
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) session.setActive(false)
+    }
+
+    /** For Dhaal AI: the words from the page being read on, as many as it can take in. */
+    suspend fun words(max: Int): String = ask("pdf.text?", 60_000, "from" to page, "max" to max)?.optString("text").orEmpty().take(max)
+    val ai get() = dhaal.ai
+
     private fun openLink(url: String) {
         if (url.startsWith("http")) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, MainActivity::class.java))
     }
@@ -509,9 +685,11 @@ class PdfActivity : ComponentActivity() {
     private fun toast(text: String) = runOnUiThread { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
 
     override fun onResume() { super.onResume(); session.setActive(true) }
-    override fun onPause() { session.setActive(false); super.onPause() }
+    // While reading aloud the page keeps working: the next words come from it.
+    override fun onPause() { if (!reading) session.setActive(false); super.onPause() }
 
     override fun onDestroy() {
+        voice?.shutdown()
         ReaderLink.unregister(rid)
         runCatching { session.close() }
         if (isFinishing) dir.deleteRecursively()
@@ -522,6 +700,16 @@ class PdfActivity : ComponentActivity() {
         private const val EXTRA_FILE = "app.dhaal.pdf.FILE"
         private const val EXTRA_NAME = "app.dhaal.pdf.NAME"
         private const val EXTRA_PRIVATE = "app.dhaal.pdf.PRIVATE"
+        private const val PRIVATE_DIR = "private-"
+        private const val NO_TEXT = "There is no text in this PDF: its pages are pictures (a scan)."
+        private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        private val INDIAN = setOf("hi", "bn", "pa", "gu", "or", "ta", "te", "kn", "ml", "mr", "ur", "as", "ne", "sa")
+
+        /** Working copies nobody will come back to: a private tab's at once, others after two days. Off the main thread. */
+        fun tidy(context: Context) {
+            val old = System.currentTimeMillis() - 2 * 86_400_000L
+            for (d in listOf("pdf", "shared")) File(context.cacheDir, d).listFiles()?.forEach { if (it.name.startsWith(PRIVATE_DIR) || it.lastModified() < old) it.deleteRecursively() }
+        }
 
         /** The PDF tools with nothing open: open one, join some, or make one from photos. */
         fun open(context: Context) = context.startActivity(Intent(context, PdfActivity::class.java))

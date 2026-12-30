@@ -663,7 +663,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 val pdf = h("Content-Type").orEmpty().startsWith("application/pdf", true) ||
                     h("Content-Type").orEmpty().startsWith("application/octet-stream", true) && response.uri.substringBefore('?').endsWith(".pdf", true)
                 if (pdf && body != null && !h("Content-Disposition").orEmpty().trimStart().startsWith("attachment", true)) {
-                    openPdf(tab, body, response.uri, URLUtil.guessFileName(response.uri, h("Content-Disposition"), "application/pdf"))
+                    val size = h("Content-Length")?.toLongOrNull()?.takeIf { h("Content-Encoding").orEmpty().let { it.isEmpty() || it == "identity" } }
+                    openPdf(tab, body, response.uri, URLUtil.guessFileName(response.uri, h("Content-Disposition"), "application/pdf"), size)
                     return
                 }
                 if (vpn.enabled && body != null) {
@@ -745,11 +746,12 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         done.await()
     }
 
-    private fun openPdf(tab: Tab, body: java.io.InputStream, address: String, name: String) {
+    /** [size]: how long the site said the file is, when it said; a shorter one would open with pages missing. */
+    private fun openPdf(tab: Tab, body: java.io.InputStream, address: String, name: String, size: Long?) {
         events.tryEmit(BrowserEvent.Message("Opening the PDF…"))
         viewModelScope.launch(Dispatchers.IO) {
-            val f = java.io.File(getApplication<Application>().cacheDir, "pdf/web-${System.nanoTime()}.pdf").apply { parentFile?.mkdirs() }
-            val ok = runCatching { body.use { i -> f.outputStream().use { i.copyTo(it) } } }.isSuccess
+            val f = java.io.File(getApplication<Application>().cacheDir, "pdf/${if (tab.private) "private-" else ""}web-${System.nanoTime()}.pdf").apply { parentFile?.mkdirs() }
+            val ok = runCatching { body.use { i -> f.outputStream().use { i.copyTo(it) } } }.isSuccess && (size == null || size == f.length())
             if (ok) {
                 events.tryEmit(BrowserEvent.OpenPdf(f, name, tab.private))
                 // A tab opened only for this PDF never showed a page: it would stay behind, empty.

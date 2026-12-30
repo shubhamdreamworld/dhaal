@@ -35,6 +35,8 @@ class DhaalApp : Application() {
 
     val runtime: GeckoRuntime by lazy {
         val p = prefs.value
+        // Here, not in onCreate: the engine's own processes run that too, while a PDF is open.
+        kotlin.concurrent.thread(priority = Thread.MIN_PRIORITY) { runCatching { app.dhaal.pdf.PdfActivity.tidy(this) } }
         // Dhaal's own profile, with the "nothing leaves the phone" prefs in user.js.
         PrivacyLockdown.write(this, safeBrowsing = p.safeBrowsing, doh = p.doh)
         val settings = GeckoRuntimeSettings.Builder()

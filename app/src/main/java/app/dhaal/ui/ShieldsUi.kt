@@ -31,10 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import app.dhaal.browser.Shields
 import app.dhaal.browser.Tab
-import org.mozilla.geckoview.GeckoView
 
 /** The Shields panel: the one switch most people need first, details after. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,10 +90,7 @@ fun UboPopupSheet(shields: Shields) {
     val session = shields.popup ?: return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = { shields.closePopup() }, sheetState = state) {
-        AndroidView(
-            factory = { ctx -> GeckoView(ctx).apply { setSession(session) } },
-            modifier = Modifier.fillMaxWidth().height(560.dp).navigationBarsPadding(),
-        )
+        GeckoPage(session, Modifier.fillMaxWidth().height(560.dp).navigationBarsPadding())
     }
 }
 

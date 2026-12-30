@@ -15,7 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.mozilla.geckoview.GeckoView
 
 /**
  * The toolbar that follows your finger, like Chrome's and Firefox's on Android.
@@ -94,7 +93,7 @@ class DynamicBar(private val scope: CoroutineScope, private val density: Float) 
 
 /** GeckoView that tells the dynamic toolbar about every touch (to know when the finger lifts). */
 @SuppressLint("ViewConstructor")
-class DhaalGeckoView(context: Context) : GeckoView(context) {
+class DhaalGeckoView(context: Context) : PlacedGeckoView(context) {
     var onAnyTouch: ((MotionEvent) -> Unit)? = null
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         onAnyTouch?.invoke(ev)

@@ -27,16 +27,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Highlight
@@ -48,17 +53,23 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.rounded.Numbers
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,10 +104,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import org.mozilla.geckoview.GeckoView
+import app.dhaal.ui.GeckoPage
 
-private enum class Panel { None, Tools, Contents, GoTo, Colors, Password, Watermark, Split, Pages, Sign, Leave }
+private enum class Panel { None, Tools, Contents, GoTo, Mark, Password, Watermark, Split, Pages, Write, Sign, Ask, Leave }
 
 /** Everything over and around the paper. One bar, like the browser's: its coloured button follows what you do. */
 @Composable
@@ -109,6 +119,7 @@ fun PdfScreen(a: PdfActivity) {
         when {
             panel != Panel.None -> panel = Panel.None
             searching -> { searching = false; a.find("") }
+            a.reading -> a.stopReading()
             a.unsaved -> panel = Panel.Leave
             else -> a.finish()
         }
@@ -121,18 +132,22 @@ fun PdfScreen(a: PdfActivity) {
                 else TopBar(a, onBack = { if (a.unsaved) panel = Panel.Leave else a.finish() }) { searching = true }
             }
             // The paper keeps its own view while panels come and go, or it would load again.
-            AndroidView(factory = { c -> GeckoView(c).apply { setSession(a.session) } }, onRelease = { it.releaseSession() }, modifier = Modifier.weight(1f).fillMaxWidth())
+            GeckoPage(a.session, Modifier.weight(1f).fillMaxWidth())
             AnimatedVisibility(a.bars && !searching) {
-                BottomBar(a, onContents = { panel = Panel.Contents }, onPage = { panel = Panel.GoTo }, onTools = { panel = Panel.Tools }, onHighlight = { panel = Panel.Colors })
+                if (a.reading) ReadingBar(a)
+                else BottomBar(a, onContents = { panel = Panel.Contents }, onPage = { panel = Panel.GoTo }, onTools = { panel = Panel.Tools }, onHighlight = { panel = Panel.Mark })
             }
         }
         a.busy?.let { Working(it) }
     }
     when (panel) {
-        Panel.Tools -> ToolsPanel(a, onDismiss = { panel = Panel.None }) { panel = it }
+        Panel.Tools -> ToolsPanel(a, onDismiss = { panel = Panel.None }) { p ->
+            // These three work on a picture of the page: what was filled in belongs on it.
+            if (p == Panel.Write || p == Panel.Sign || p == Panel.Pages) { panel = Panel.None; a.settle { panel = p } } else panel = p
+        }
         Panel.Contents -> ContentsPanel(a) { panel = Panel.None }
         Panel.GoTo -> AskDialog("Go to page", "1 to ${a.pages}", "Go", number = true, onDismiss = { panel = Panel.None }) { t -> t.toIntOrNull()?.let { a.goTo(it - 1) }; panel = Panel.None }
-        Panel.Colors -> ColorsPanel(onDismiss = { panel = Panel.None }) { a.highlight(it); panel = Panel.None }
+        Panel.Mark -> MarkPanel(onDismiss = { panel = Panel.None }) { kind, rgb -> a.mark(kind, rgb); panel = Panel.None }
         Panel.Password -> AskDialog(
             "Lock with a password", "New password", "Lock", secret = true, onDismiss = { panel = Panel.None },
             note = "The PDF opens only with this password. If you forget it, nobody can open the file, not even Dhaal.",
@@ -144,6 +159,8 @@ fun PdfScreen(a: PdfActivity) {
         ) { t -> t.toIntOrNull()?.takeIf { it > 0 }?.let(a::split); panel = Panel.None }
         Panel.Pages -> PagesPanel(a) { panel = Panel.None }
         Panel.Sign -> SignPanel(a) { panel = Panel.None }
+        Panel.Write -> WritePanel(a) { panel = Panel.None }
+        Panel.Ask -> Sheet({ panel = Panel.None }) { AskPanel(a) }
         Panel.Leave -> AlertDialog(
             onDismissRequest = { panel = Panel.None },
             title = { Text("Leave without saving?") }, text = { Text("Your changes to this PDF haven't been saved. The file you opened is as it was.") },
@@ -155,6 +172,7 @@ fun PdfScreen(a: PdfActivity) {
     a.passwordAsk?.let { wrong ->
         AskDialog("This PDF is locked", "Password", "Open", secret = true, onDismiss = { a.finish() }, note = if (wrong) "That password doesn't open it. Try again." else null, key = wrong) { a.unlock(it) }
     }
+    a.note?.let { n -> NoteSheet(a, n) }
     a.problem?.let { text ->
         AlertDialog(onDismissRequest = { a.problem = null }, text = { Text(text) }, confirmButton = { TextButton(onClick = { a.problem = null }) { Text("OK") } })
     }
@@ -257,6 +275,26 @@ private fun BottomBar(a: PdfActivity, onContents: () -> Unit, onPage: () -> Unit
     }
 }
 
+/** While Dhaal reads aloud: back a sentence, pause, on a sentence, how fast, stop. */
+@Composable
+private fun ReadingBar(a: PdfActivity) {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().background(scheme.background).navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Surface(color = scheme.surfaceContainer, shape = RoundedCornerShape(32.dp)) {
+            Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = a::nextSpeed, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Speed ${speedName(a.speed)}" }) { Text(speedName(a.speed), fontWeight = FontWeight.Bold) }
+                IconButton(onClick = { a.skipReading(-1) }) { Icon(Icons.Rounded.SkipPrevious, "Sentence before") }
+                Box(Modifier.size(48.dp).clip(CircleShape).background(scheme.primary).clickable(role = Role.Button, onClick = a::pauseReading), contentAlignment = Alignment.Center) {
+                    Icon(if (a.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (a.paused) "Go on reading" else "Pause", tint = scheme.onPrimary)
+                }
+                IconButton(onClick = { a.skipReading(1) }) { Icon(Icons.Rounded.SkipNext, "Next sentence") }
+                IconButton(onClick = a::stopReading) { Icon(Icons.Rounded.Close, "Stop reading") }
+            }
+        }
+    }
+}
+private fun speedName(s: Float) = (if (s == s.toInt().toFloat()) "${s.toInt()}" else "$s") + "×"
+
 @Composable
 private fun Working(label: String) {
     // Takes the taps too: one change at a time.
@@ -283,33 +321,45 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) =
 private fun ToolsPanel(a: PdfActivity, onDismiss: () -> Unit, onOpen: (Panel) -> Unit) = Sheet(onDismiss) {
     fun run(f: () -> Unit): () -> Unit = { onDismiss(); f() }
     val groups = listOf(
-        "Change it" to listOf(
-            Triple(Icons.Rounded.GridView, "Pages") { onOpen(Panel.Pages) },
+        "Read it" to listOf(
+            Triple(Icons.AutoMirrored.Rounded.VolumeUp, "Read aloud", run(a::readAloud)),
+            Triple(Icons.Rounded.AutoAwesome, "Dhaal AI") { onOpen(Panel.Ask) },
+            Triple(Icons.AutoMirrored.Rounded.TextSnippet, "All its text", run { a.saveText() }),
+            Triple(Icons.Rounded.Image, "Pages to photos", run(a::toPhotos)),
+        ),
+        "Write on it" to listOf(
+            Triple(Icons.Rounded.Edit, "Write or draw") { onOpen(Panel.Write) },
             Triple(Icons.Rounded.Draw, "Sign") { onOpen(Panel.Sign) },
-            Triple(Icons.AutoMirrored.Rounded.RotateRight, "Turn page", run(a::turnPage)),
-            Triple(Icons.AutoMirrored.Rounded.MergeType, "Add a PDF", run(a::chooseMore)),
-            Triple(Icons.Rounded.Compress, "Make smaller", run(a::compress)),
-            if (a.version?.password == null) Triple(Icons.Rounded.Lock, "Lock") { onOpen(Panel.Password) } else Triple(Icons.Rounded.LockOpen, "Remove lock", run { a.protect("") }),
             Triple(Icons.Rounded.Numbers, "Page numbers", run(a::number)),
             Triple(Icons.Rounded.WaterDrop, "Watermark") { onOpen(Panel.Watermark) },
         ),
-        "Take from it" to listOf(
+        "Change it" to listOf(
+            Triple(Icons.Rounded.GridView, "Pages") { onOpen(Panel.Pages) },
+            Triple(Icons.AutoMirrored.Rounded.RotateRight, "Turn page", run(a::turnPage)),
+            Triple(Icons.AutoMirrored.Rounded.MergeType, "Add a PDF", run(a::chooseMore)),
+            Triple(Icons.Rounded.PhotoLibrary, "Add photos", run(a::choosePhotos)),
+            Triple(Icons.Rounded.ContentCut, "Split") { onOpen(Panel.Split) },
+            Triple(Icons.Rounded.Compress, "Make smaller", run(a::compress)),
+            if (a.version?.password == null) Triple(Icons.Rounded.Lock, "Lock") { onOpen(Panel.Password) } else Triple(Icons.Rounded.LockOpen, "Remove lock", run { a.protect("") }),
+        ),
+        "Send it" to listOf(
             Triple(Icons.Rounded.Save, "Save a copy", run(a::save)),
             Triple(Icons.Rounded.Share, "Share", run(a::share)),
             Triple(Icons.Rounded.Print, "Print", run(a::print)),
-            Triple(Icons.Rounded.ContentCut, "Split") { onOpen(Panel.Split) },
-            Triple(Icons.Rounded.Image, "Pages to photos", run(a::toPhotos)),
-            Triple(Icons.AutoMirrored.Rounded.TextSnippet, "All its text", run { a.saveText() }),
-            Triple(Icons.Rounded.PhotoLibrary, "Photos to PDF", run(a::choosePhotos)),
             Triple(Icons.Rounded.FileOpen, "Open another", run(a::choosePdf)),
         ),
     )
     Column(Modifier.verticalScroll(rememberScrollState())) {
         groups.forEach { (title, tools) ->
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp).semantics { heading() })
-            tools.chunked(4).forEach { row -> Row(Modifier.fillMaxWidth()) { row.forEach { (icon, label, go) -> Tool(icon, label, Modifier.weight(1f), go) } } }
+            tools.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { (icon, label, go) -> Tool(icon, label, Modifier.weight(1f), go) }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
-        Text("To highlight, press and hold a word on the page, then tap Highlight.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(10.dp))
+        Text("To highlight, press and hold a word on the page, then tap Highlight. In a form, tap a box to fill it in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(10.dp))
     }
 }
 
@@ -346,12 +396,20 @@ private fun ContentsPanel(a: PdfActivity, onDismiss: () -> Unit) = Sheet(onDismi
     }
 }
 
+/** What to do with the selected words, then in which colour. */
 @Composable
-private fun ColorsPanel(onDismiss: () -> Unit, onPick: (Int) -> Unit) = Sheet(onDismiss) {
-    Text("Highlight in", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(10.dp))
+private fun MarkPanel(onDismiss: () -> Unit, onPick: (MarkKind, Int) -> Unit) = Sheet(onDismiss) {
+    var kind by remember { mutableStateOf(MarkKind.Highlight) }
+    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(MarkKind.Highlight to "Highlight", MarkKind.Underline to "Underline", MarkKind.CrossOut to "Cross out").forEach { (k, name) ->
+            FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(name) }, modifier = Modifier.heightIn(min = 48.dp))
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        listOf("Yellow" to 0xFFD54F, "Green" to 0x81C784, "Blue" to 0x64B5F6, "Pink" to 0xF48FB1).forEach { (name, rgb) ->
-            Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onPick(rgb) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Thin lines need stronger colours than a highlight does.
+        (if (kind == MarkKind.Highlight) listOf("Yellow" to 0xFFD54F, "Green" to 0x81C784, "Blue" to 0x64B5F6, "Pink" to 0xF48FB1)
+        else listOf("Red" to 0xD32F2F, "Green" to 0x2E7D32, "Blue" to 0x1565C0, "Black" to 0x202124)).forEach { (name, rgb) ->
+            Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onPick(kind, rgb) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF000000 or rgb.toLong())))
                 Spacer(Modifier.height(6.dp))
                 Text(name, style = MaterialTheme.typography.labelMedium)
@@ -360,12 +418,26 @@ private fun ColorsPanel(onDismiss: () -> Unit, onPick: (Int) -> Unit) = Sheet(on
     }
 }
 
-/** One question with one answer: a page number, a password, a few words. */
+/** A highlight or note that was tapped: what it says, and a way to take it off. */
 @Composable
-private fun AskDialog(
-    title: String, label: String, action: String, onDismiss: () -> Unit, note: String? = null, number: Boolean = false, secret: Boolean = false, key: Any? = null, onDone: (String) -> Unit,
+private fun NoteSheet(a: PdfActivity, n: PdfNote) = Sheet({ a.note = null }) {
+    val name = when (n.kind) { "Highlight" -> "Highlight"; "Underline", "Squiggly" -> "Underline"; "StrikeOut" -> "Crossed out"; "Ink" -> "Drawing"; "Text", "FreeText" -> "Note"; "Stamp" -> "Stamp"; else -> "Mark" }
+    Text(name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(10.dp).semantics { heading() })
+    if (n.by.isNotEmpty()) Text(n.by, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 10.dp))
+    if (n.text.isNotEmpty()) SelectionContainer { Text(n.text, modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(10.dp)) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { a.removeNote(n) }.padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(14.dp)); Text("Remove", style = MaterialTheme.typography.titleMedium) }
+}
+
+/** One question with one answer: a page number, a password, a few words. [hints] are answers one tap away. */
+@Composable
+internal fun AskDialog(
+    title: String, label: String, action: String, onDismiss: () -> Unit, note: String? = null, number: Boolean = false, secret: Boolean = false, key: Any? = null,
+    start: String = "", hints: List<String> = emptyList(), lines: Int = 1, other: Pair<String, () -> Unit>? = null, onDone: (String) -> Unit,
 ) {
-    var text by remember(key) { mutableStateOf("") }
+    var text by remember(key) { mutableStateOf(start) }
     var shown by remember { mutableStateOf(false) }
     val done = { if (text.isNotBlank()) onDone(text) }
     AlertDialog(
@@ -374,15 +446,16 @@ private fun AskDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 note?.let { Text(it) }
                 OutlinedTextField(
-                    text, { text = if (number) it.filter(Char::isDigit).take(5) else it }, singleLine = true, label = { Text(label) },
+                    text, { text = if (number) it.filter(Char::isDigit).take(5) else it }, singleLine = lines == 1, maxLines = lines, label = { Text(label) },
                     visualTransformation = if (secret && !shown) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else if (secret) KeyboardType.Password else KeyboardType.Text, imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else if (secret) KeyboardType.Password else KeyboardType.Text, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default),
                     keyboardActions = KeyboardActions(onDone = { done() }),
                     trailingIcon = if (secret) ({ TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") } }) else null,
                 )
+                if (hints.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { hints.forEach { h -> AssistChip(onClick = { text = h }, label = { Text(h) }, modifier = Modifier.heightIn(min = 48.dp)) } }
             }
         },
         confirmButton = { TextButton(onClick = done, enabled = text.isNotBlank()) { Text(action) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { other?.let { (name, go) -> TextButton(onClick = go) { Text(name) } } ?: TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

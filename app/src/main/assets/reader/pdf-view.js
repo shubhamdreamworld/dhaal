@@ -34,7 +34,9 @@ class PageView {
     }
     resize(size) {
         this.size = size // {width, height} at scale 1, turned as the page is
-        this.scale = fitWidth() / size.width
+        const was = this.scale
+        this.scale = fitWidth() * zoom / size.width
+        if (was) this.drawn *= was / this.scale // a stretched picture is less sharp: [draw] makes a new one
         this.el.style.width = Math.floor(size.width * this.scale) + 'px'
         this.el.style.height = Math.floor(size.height * this.scale) + 'px'
         this.el.style.setProperty('--scale-factor', this.scale)
@@ -54,7 +56,8 @@ class PageView {
             canvas.width = Math.floor(viewport.width)
             canvas.height = Math.floor(viewport.height)
             canvas.setAttribute('aria-hidden', 'true')
-            this.task = page.render({ canvas, canvasContext: canvas.getContext('2d', { alpha: false }), viewport })
+            // The boxes of a form are laid over the paper to be typed in ([forms]): not drawn twice.
+            this.task = page.render({ canvas, canvasContext: canvas.getContext('2d', { alpha: false }), viewport, annotationMode: lib.AnnotationMode.ENABLE_FORMS })
             await this.task.promise
             if (gen !== generation) return
             this.el.querySelector('canvas')?.remove()
@@ -62,8 +65,18 @@ class PageView {
             this.drawn = sharp
             if (!this.layer) await this.text(page)
         } catch (e) {
-            if (e?.name !== 'RenderingCancelledException') console.error('pdf: page ' + (this.i + 1), e)
+            if (e?.name === 'RenderingCancelledException') return
+            console.warn(`pdf: page ${this.i + 1}: ${e?.name} ${e?.message}`)
+            if (gen === generation) this.failed(sharp)
         } finally { this.busy = false; this.task = null }
+    }
+    /** White paper would look like an empty page: say what is wrong. */
+    failed(sharp) {
+        const p = document.createElement('p')
+        p.className = 'bad'
+        p.textContent = `Page ${this.i + 1} can't be shown. This file may be damaged.`
+        this.el.replaceChildren(p)
+        this.drawn = sharp // not again and again while it is on the screen
     }
     async text(page) {
         const viewport = page.getViewport({ scale: this.scale })
@@ -77,14 +90,17 @@ class PageView {
         div.append(end)
         this.el.append(div)
         this.layer = layer
-        this.markHits()
-        for (const a of await page.getAnnotations().catch(() => [])) this.link(a, viewport)
+        paintHits()
+        this.notes = await page.getAnnotations().catch(() => [])
+        for (const a of this.notes) this.link(a, viewport)
+        await this.forms(page, viewport)
     }
     link(a, viewport) {
         if (a.subtype !== 'Link' || !(a.url || a.dest)) return
         const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(a.rect)
         const el = document.createElement('a')
-        Object.assign(el.style, { left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px', width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px' })
+        const w = n => n / viewport.width * 100 + '%', h = n => n / viewport.height * 100 + '%'
+        Object.assign(el.style, { left: w(Math.min(x1, x2)), top: h(Math.min(y1, y2)), width: w(Math.abs(x2 - x1)), height: h(Math.abs(y2 - y1)) })
         el.href = '#'
         el.setAttribute('aria-label', a.url || 'Go to another page')
         el.addEventListener('click', async e => {
@@ -93,15 +109,23 @@ class PageView {
         })
         this.el.append(el)
     }
-    /** Shows this page's found words. Matches are counted over the page's text items, as [find] did. */
-    markHits() {
-        if (!this.layer) return
-        const divs = this.layer.textDivs
-        for (const d of this.el.querySelectorAll('.hit')) d.classList.remove('hit', 'now')
-        found.forEach((h, n) => {
-            if (h.page !== this.i) return
-            for (let k = h.from; k <= h.to; k++) divs[k]?.classList.add('hit', ...(n === foundAt ? ['now'] : []))
-        })
+    /** A form's boxes, to type in and tick. What is filled in is kept by pdf.js and saved by [filledFile]. */
+    async forms(page, viewport) {
+        // Buttons that run a script or send the form somewhere do nothing here: they are left out.
+        const fields = this.notes.filter(a => a.subtype === 'Widget' && ['Tx', 'Btn', 'Ch'].includes(a.fieldType) && !a.pushButton)
+        if (!fields.length) return
+        const div = document.createElement('div')
+        div.className = 'annotationLayer'
+        this.el.append(div)
+        await new lib.AnnotationLayer({ div, page, viewport: viewport.clone({ dontFlip: true }), linkService: {}, annotationStorage: pdf.annotationStorage })
+            .render({ annotations: fields, renderForms: true, enableScripting: false })
+    }
+    /** The highlight, line, drawing or note at a point of the screen, or null. */
+    noteAt(x, y) {
+        const box = this.el.getBoundingClientRect()
+        const [px, py] = this.page.getViewport({ scale: this.scale }).convertToPdfPoint(x - box.left, y - box.top)
+        const over = ([x1, y1, x2, y2]) => px >= x1 - 2 && px <= x2 + 2 && py >= y1 - 2 && py <= y2 + 2
+        return this.notes?.findLast(a => MARKS.includes(a.subtype) && over(a.rect) && inQuads(a.quadPoints, over)) || null
     }
     /** Far from the screen: its picture (several MB) goes, its place stays. */
     forget() {
@@ -114,6 +138,19 @@ class PageView {
     }
 }
 
+const MARKS = ['Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Ink', 'FreeText', 'Text', 'Stamp', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine']
+/** Highlighted words are several boxes (eight numbers each); between them is not a hit. */
+function inQuads(q, over) {
+    if (!q?.length) return true
+    for (let i = 0; i + 7 < q.length; i += 8) {
+        const xs = [q[i], q[i + 2], q[i + 4], q[i + 6]], ys = [q[i + 1], q[i + 3], q[i + 5], q[i + 7]]
+        if (over([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)])) return true
+    }
+    return false
+}
+
+/** Double tap: pages twice as wide as the screen, or as wide. Pinching is the engine's own, on top of it. */
+let zoom = 1
 const fitWidth = () => Math.max(120, document.documentElement.clientWidth - 12)
 /** Pixels per CSS pixel: the screen's, more when zoomed in, within what a phone can hold (~16 MP). */
 function sharpness(w, h) {
@@ -151,8 +188,36 @@ addEventListener('resize', () => {
     views.forEach(v => { v.forget(); v.resize(v.size) })
     goTo(keep)
 })
-// A tap on the paper shows or hides the app's bars; not one that ends a selection or hits a link.
-addEventListener('click', e => { if (!e.target.closest('a') && getSelection().isCollapsed) send({ type: 'pdf.tap' }) })
+// A tap on the paper shows or hides the app's bars; on a highlight or a note it opens that. Not one
+// that ends a selection, follows a link or fills in a form. Two quick taps zoom there, or back out.
+let tapTimer = 0
+addEventListener('mousedown', e => { if (e.detail > 1 && !e.target.closest('.annotationLayer')) e.preventDefault() }) // or the second tap selects a word
+addEventListener('click', e => {
+    if (e.target.closest('a, .annotationLayer') || !getSelection().isCollapsed) return
+    clearTimeout(tapTimer)
+    if (e.detail > 1) { if (e.detail === 2) zoomAt(e.clientX, e.clientY); return }
+    const v = views[e.target.closest('.page')?.dataset.page]
+    const a = v?.page && v.noteAt(e.clientX, e.clientY)
+    if (a) send({ type: 'pdf.note', page: v.i, json: JSON.stringify({ kind: a.subtype, rect: a.rect, text: a.contentsObj?.str || '', by: a.titleObj?.str || '' }) })
+    else tapTimer = setTimeout(() => send({ type: 'pdf.tap' }), 280)
+})
+function zoomAt(x, y) {
+    if ((visualViewport?.scale || 1) > 1.05) {
+        // Pinched in: a page can't undo that itself, but it can say that it may not be larger for a moment.
+        const meta = document.querySelector('meta[name=viewport]'), was = meta.content
+        meta.content = was.replace(/maximum-scale=[\d.]+/, 'maximum-scale=1')
+        setTimeout(() => { meta.content = was; update() }, 250)
+        if (zoom === 1) return
+    }
+    const v = views.find(v => { const r = v.el.getBoundingClientRect(); return y <= r.bottom + 8 })
+    if (!v) return
+    const r = v.el.getBoundingClientRect(), fx = (x - r.left) / r.width, fy = (y - r.top) / r.height
+    zoom = zoom === 1 ? 2 : 1
+    views.forEach(v => v.resize(v.size))
+    const n = v.el.getBoundingClientRect()
+    scrollBy({ left: n.left + fx * n.width - x, top: n.top + fy * n.height - y, behavior: 'instant' }) // the spot stays under the finger
+    update()
+}
 let selTimer = 0
 document.addEventListener('selectionchange', () => {
     clearTimeout(selTimer)
@@ -186,8 +251,11 @@ async function open(data) {
         return
     }
     old?.destroy()
-    found = []; foundAt = -1; texts = []; current = -1
+    found = []; foundAt = -1; texts = []; current = -1; saying = null
+    paintHits()
+    pdf.annotationStorage.onSetModified = () => send({ type: 'pdf.filled' })
     lastWidth = document.documentElement.clientWidth
+    zoom = 1
     const first = (await pdf.getPage(1)).getViewport({ scale: 1 })
     views = Array.from({ length: pdf.numPages }, (_, i) => new PageView(i, first))
     root.replaceChildren(...views.map(v => v.el))
@@ -209,6 +277,48 @@ let texts = [], found = [], foundAt = -1, searchId = 0
 async function textOf(i) {
     return texts[i] ??= (await (await pdf.getPage(i + 1)).getTextContent()).items.filter(x => x.str !== undefined)
 }
+/**
+ * The words of page [i] as one line, and for each letter where it came from: [text item, from, to].
+ * [clean] turns each letter into what is compared. A word cut in two at the end of a line is one word again.
+ */
+async function flow(i, clean = c => c, join = true) {
+    const items = await textOf(i)
+    let all = ''
+    const owner = []
+    const add = (s, o) => { for (const c of s) { if (c === ' ' && (!all || all.endsWith(' '))) continue; all += c; for (let n = 0; n < c.length; n++) owner.push(o) } }
+    items.forEach((it, k) => {
+        let o = 0
+        for (const c of it.str) { add(clean(c), [k, o, o + c.length]); o += c.length }
+        if (!it.hasEOL) return
+        const next = items.slice(k + 1, k + 4).find(x => x.str.trim())?.str.trim()
+        if (join && /\p{L}[-\u00ad\u2010]$/u.test(all) && next && /^\p{Ll}/u.test(next)) { all = all.slice(0, -1); owner.pop() } else add(' ', [k, o, o])
+    })
+    return { all, owner }
+}
+/** The letters [a, b) of a [flow], as ranges in page [i]'s text on the screen (none when it isn't drawn). */
+function rangesOf(i, owner, a, b) {
+    const divs = views[i]?.layer?.textDivs
+    if (!divs || !owner[a] || !owner[b - 1]) return []
+    const [k1, o1] = owner[a], [k2, , o2] = owner[b - 1]
+    const out = []
+    for (let k = k1; k <= k2; k++) {
+        const t = divs[k]?.firstChild
+        if (!t || t.nodeType !== Node.TEXT_NODE) continue
+        const r = document.createRange()
+        r.setStart(t, Math.min(k === k1 ? o1 : 0, t.length))
+        r.setEnd(t, Math.min(k === k2 ? o2 : t.length, t.length))
+        if (!r.collapsed) out.push(r)
+    }
+    return out
+}
+/** Colours the found words, and the sentence being read aloud (pdf.css has the colours). */
+function paintHits() {
+    const hits = [], now = []
+    found.forEach((h, n) => (n === foundAt ? now : hits).push(...rangesOf(h.page, h.owner, h.a, h.b)))
+    CSS.highlights.set('hit', new Highlight(...hits))
+    CSS.highlights.set('now', new Highlight(...now))
+    CSS.highlights.set('say', new Highlight(...(saying ? rangesOf(saying.page, saying.owner, saying.a, saying.b) : [])))
+}
 /** Capitals and accents don't matter; every kind of space is one space. */
 const plain = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s/g, ' ')
 async function find(q) {
@@ -217,15 +327,9 @@ async function find(q) {
     found = []; foundAt = -1
     q = plain(q).replace(/ +/g, ' ').trim()
     if (q) for (let p = 0; p < views.length; p++) {
-        const items = await textOf(p)
+        const { all, owner } = await flow(p, plain, !q.includes('-'))
         if (id !== searchId) return
-        let all = ''
-        const owner = [] // for each letter of `all`, the text item it came from
-        items.forEach((it, k) => {
-            const t = plain(it.str) + (it.hasEOL ? ' ' : '')
-            for (const c of t) { if (c === ' ' && all.endsWith(' ')) continue; all += c; owner.push(k) }
-        })
-        for (let a = all.indexOf(q); a >= 0 && found.length < 2000; a = all.indexOf(q, a + q.length)) found.push({ page: p, from: owner[a], to: owner[a + q.length - 1] })
+        for (let a = all.indexOf(q); a >= 0 && found.length < 2000; a = all.indexOf(q, a + q.length)) found.push({ page: p, owner, a, b: a + q.length })
     }
     if (found.length) { foundAt = found.findIndex(h => h.page >= from); if (foundAt < 0) foundAt = 0 }
     await showHit()
@@ -233,15 +337,63 @@ async function find(q) {
 let showing = 0
 async function showHit() {
     const turn = ++showing // Next tapped quickly: only the last one moves the page
-    views.forEach(v => v.markHits())
+    paintHits()
     send({ type: 'pdf.found', at: foundAt + 1, total: found.length })
     const h = found[foundAt]
     if (!h) return
+    await bring(h, () => turn === showing)
+}
+/** Brings the letters of [h] {page, owner, a, b} onto the screen, drawing their page first if need be. */
+async function bring(h, still) {
     const v = views[h.page]
-    if (!v.layer) { goTo(h.page); for (let n = 0; n < 40 && !v.layer && turn === showing; n++) await new Promise(r => setTimeout(r, 100)) }
-    if (turn !== showing) return
-    v.markHits()
-    v.layer?.textDivs[h.from]?.scrollIntoView({ block: 'center' })
+    if (!v.layer) { goTo(h.page); for (let n = 0; n < 40 && !v.layer && still(); n++) await new Promise(r => setTimeout(r, 100)) }
+    if (!still()) return
+    paintHits()
+    v.layer?.textDivs[h.owner[h.a]?.[0]]?.scrollIntoView({ block: 'center' })
+}
+
+// ---- reading aloud ---------------------------------------------------------------------------------
+let saying = null, spoken = [] // spoken: the sentences of the page being read
+/** Page [i] as sentences; the app speaks them and says which one it is at. */
+async function sentences(i) {
+    const { all, owner } = await flow(i)
+    spoken = []
+    const cut = new Intl.Segmenter(undefined, { granularity: 'sentence' })
+    let from = 0
+    for (const s of cut.segment(all)) {
+        const to = s.index + s.segment.length, text = all.slice(from, to).trim()
+        if (to < all.length && /(^|[\s(])(Dr|Mr|Mrs|Ms|Prof|Sh|Smt|St|No|Nos|Rs|Fig|Sec|Art|Vol|vs|viz|e\.g|i\.e|\p{Lu})\.$/iu.test(text)) continue // "Dr. Rao" is one sentence
+        if (/[\p{L}\p{N}]/u.test(text)) spoken.push({ page: i, owner, a: from, b: from + all.slice(from, to).trimEnd().length, text })
+        from = to
+    }
+    return { sentences: spoken.map(s => s.text), lang: script(all) }
+}
+/** The language of a page's letters, for the voice; '' for Latin letters (the phone's own language). */
+function script(text) {
+    const kinds = { hi: /\p{Script=Devanagari}/gu, bn: /\p{Script=Bengali}/gu, pa: /\p{Script=Gurmukhi}/gu, gu: /\p{Script=Gujarati}/gu, or: /\p{Script=Oriya}/gu, ta: /\p{Script=Tamil}/gu, te: /\p{Script=Telugu}/gu, kn: /\p{Script=Kannada}/gu, ml: /\p{Script=Malayalam}/gu, ur: /\p{Script=Arabic}/gu }
+    let best = '', most = (text.match(/\p{Script=Latin}/gu) || []).length
+    for (const [k, re] of Object.entries(kinds)) { const n = (text.match(re) || []).length; if (n > most) { most = n; best = k } }
+    return best
+}
+async function say(n) {
+    const s = saying = spoken[n] || null
+    paintHits()
+    if (!s) return
+    const box = rangesOf(s.page, s.owner, s.a, s.b)[0]?.getBoundingClientRect()
+    if (!box || box.top < 40 || box.bottom > innerHeight - 40) await bring(s, () => saying === s)
+}
+
+// ---- a filled-in form as a file ----------------------------------------------------------------------
+async function filledFile(id) {
+    const bytes = await pdf.saveDocument()
+    pdf.annotationStorage.resetModified() // so the next letter typed is a change again
+    const size = 768 * 1024, n = Math.max(1, Math.ceil(bytes.length / size))
+    for (let i = 0; i < n; i++) {
+        const part = bytes.subarray(i * size, (i + 1) * size)
+        let s = ''
+        for (let o = 0; o < part.length; o += 32768) s += String.fromCharCode(...part.subarray(o, o + 32768))
+        send({ type: 'pdf.saved', id, i, n, data: btoa(s) })
+    }
 }
 
 // ---- what is selected, as the app's tools need it ----------------------------------------------
@@ -274,10 +426,10 @@ function selection() {
     }
     return { text: sel.toString(), marks }
 }
-/** The words of the whole document, a blank line between pages. */
-async function allText() {
+/** The words of the document from page [from], a blank line between pages; stops after [max] letters. */
+async function allText(from = 0, max = Infinity) {
     const out = []
-    for (let i = 0; i < views.length; i++) out.push((await textOf(i)).map(t => t.str + (t.hasEOL ? '\n' : '')).join('').trim())
+    for (let i = from, n = 0; i < views.length && n < max; n += out.at(-1).length, i++) out.push((await textOf(i)).map(t => t.str + (t.hasEOL ? '\n' : '')).join('').trim())
     return out.join('\n\n')
 }
 async function outline() {
@@ -313,10 +465,19 @@ const H = {
     'pdf.below': m => document.documentElement.style.setProperty('--below', m.px + 'px'),
     'pdf.find': m => find(m.q || ''),
     'pdf.next': m => { if (found.length) { foundAt = (foundAt + m.step + found.length) % found.length; showHit() } },
-    'pdf.selection?': m => send({ type: 'pdf.selection', id: m.id, ...selection() }),
+    'pdf.selection?': m => answer(m, 'pdf.selection', selection),
     'pdf.unselect': () => getSelection().removeAllRanges(),
-    'pdf.text?': async m => send({ type: 'pdf.text', id: m.id, text: await allText() }),
-    'pdf.outline?': async m => send({ type: 'pdf.outline', id: m.id, rows: await outline() }),
+    'pdf.text?': m => answer(m, 'pdf.text', async () => ({ text: await allText(m.from || 0, m.max) })),
+    'pdf.outline?': m => answer(m, 'pdf.outline', async () => ({ rows: await outline() })),
+    'pdf.sentences?': m => answer(m, 'pdf.sentences', () => sentences(m.page)),
+    'pdf.say': m => say(m.n),
+    'pdf.filled?': m => filledFile(m.id).catch(e => send({ type: 'pdf.saved', id: m.id, n: 0, i: 0, data: '', why: String(e?.message || e) })),
+}
+/** GeckoView drops a message that has a list inside a list without a word, so answers go as text. */
+async function answer(m, type, make) {
+    let json = '{}'
+    try { json = JSON.stringify(await make()) } catch (e) { console.warn(`pdf: ${type}: ${e?.message || e}`) }
+    send({ type, id: m.id, json })
 }
 port.onMessage.addListener(m => { try { H[m.type]?.(m) } catch (e) { console.error('pdf: ' + m.type, e) } })
 send({ type: 'hello' })

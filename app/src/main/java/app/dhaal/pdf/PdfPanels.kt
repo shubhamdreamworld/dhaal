@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -42,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,7 +82,7 @@ import kotlin.math.roundToInt
 
 /** A whole-screen panel over the PDF: a title, a way out, one main button. */
 @Composable
-private fun Full(title: String, action: String, enabled: Boolean, onClose: () -> Unit, onAction: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+internal fun Full(title: String, action: String, enabled: Boolean, onClose: () -> Unit, onAction: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -148,16 +151,30 @@ private fun PageAction(icon: ImageVector, label: String, enabled: Boolean = true
     }
 }
 
-/** Draw your signature, then put it where it goes on the page you were reading. It is not kept. */
+/** Draw your signature (or use the one you kept), then put it where it goes on the page you were reading. */
 @Composable
 fun SignPanel(a: PdfActivity, onClose: () -> Unit) {
     var signature by remember { mutableStateOf<Bitmap?>(null) }
-    val s = signature
-    if (s == null) DrawSignature(onClose) { signature = it } else PlaceSignature(a, s, onClose)
+    var kept by remember { mutableStateOf(a.keptSignature()) }
+    val s = signature; val k = kept
+    when {
+        s != null -> PlaceSignature(a, s, onClose)
+        k != null -> Full("Your signature", "Use it", true, onClose, { signature = k }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Image(k.asImageBitmap(), "The signature you kept", Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(24.dp)).background(Color.White).padding(24.dp), contentScale = ContentScale.Fit)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { kept = null }) { Text("Draw a new one") }
+                    TextButton(onClick = { a.keepSignature(null); kept = null }) { Text("Forget this one") }
+                }
+            }
+        }
+        else -> DrawSignature(!a.private, onClose) { b, keep -> if (keep) a.keepSignature(b); signature = b }
+    }
 }
 
 @Composable
-private fun DrawSignature(onClose: () -> Unit, onDone: (Bitmap) -> Unit) {
+private fun DrawSignature(mayKeep: Boolean, onClose: () -> Unit, onDone: (Bitmap, Boolean) -> Unit) {
+    var keep by remember { mutableStateOf(false) }
     val lines = remember { mutableStateListOf<List<Offset>>() }
     var now by remember { mutableStateOf<List<Offset>>(emptyList()) }
     val pen = with(LocalDensity.current) { 3.5.dp.toPx() }
@@ -174,7 +191,7 @@ private fun DrawSignature(onClose: () -> Unit, onDone: (Bitmap) -> Unit) {
         }
         val c = android.graphics.Canvas(b).apply { translate(-left, -top) }
         lines.forEach { l -> c.drawPath(android.graphics.Path().apply { l.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }; if (l.size == 1) lineTo(l[0].x + 0.5f, l[0].y) }, paint) }
-        onDone(b)
+        onDone(b, keep)
     }) {
         Column(Modifier.padding(16.dp)) {
             Text("Sign with your finger in the white box.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -188,6 +205,16 @@ private fun DrawSignature(onClose: () -> Unit, onDone: (Bitmap) -> Unit) {
                     },
             ) { (lines + listOf(now)).filter { it.isNotEmpty() }.forEach { drawPath(path(it), ink, style = Stroke(pen, cap = StrokeCap.Round, join = StrokeJoin.Round)) } }
             TextButton(onClick = { lines.clear() }, enabled = lines.isNotEmpty()) { Text("Start again") }
+            if (mayKeep) Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(18.dp)).toggleable(keep, role = Role.Switch) { keep = it }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Keep it for next time", style = MaterialTheme.typography.titleSmall)
+                    Text("Only in Dhaal on this phone. You can make it forget.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(keep, null)
+            }
         }
     }
 }

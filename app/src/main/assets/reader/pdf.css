@@ -7,10 +7,13 @@ body { margin: 0; }
 .page > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .page > .textLayer { z-index: 1; }
 .page > a { position: absolute; z-index: 2; }
-/* The words found: the one you are on is stronger. (Behind the text layer's transparent letters.) */
-.textLayer .hit { background: rgb(255 200 0 / .45); border-radius: 2px; }
-.textLayer .hit.now { background: rgb(255 120 0 / .65); }
+/* The words found (the one you are on is stronger), and the sentence being read aloud. */
+::highlight(hit) { background-color: rgb(255 200 0 / .45); }
+::highlight(now) { background-color: rgb(255 120 0 / .65); }
+::highlight(say) { background-color: rgb(124 92 255 / .32); }
+.page > .annotationLayer { z-index: 3; }
+.page > .bad { position: absolute; inset: 30% 12% auto; margin: 0; text-align: center; font: 500 16px/1.5 system-ui, sans-serif; color: #40434c; }
 /* Night: the paper turns dark, the pictures of text with it. */
 body.night { background: #000; }
 body.night .page { background: #000; }
-body.night .page > canvas { filter: invert(.9) hue-rotate(180deg); }
+body.night .page > canvas, body.night .page > .annotationLayer, body.night .page > .bad { filter: invert(.9) hue-rotate(180deg); }

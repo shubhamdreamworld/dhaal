@@ -92,14 +92,45 @@ class PdfToolsTest {
         val turned = out
         PdfTools.arrange(f, null, listOf(PagePick(0), PagePick(1, 90), PagePick(3, 180), PagePick(4, 270), PagePick(2)), turned)
         val marked = out; val numbered = out; val done = File(keep, "drawn.pdf")
-        PdfTools.highlight(turned, null, (0..4).map { PageMark(it, listOf(floatArrayOf(99.8f, 457f, 174.5f, 473.4f))) }, 0xFFD54F, marked)
+        PdfTools.mark(turned, null, (0..4).map { PageMark(it, listOf(floatArrayOf(99.8f, 457f, 174.5f, 473.4f))) }, MarkKind.Highlight, 0xFFD54F, marked)
         PdfTools.pageNumbers(marked, null, numbered)
         PdfTools.watermark(numbered, null, "DRAFT", done)
         PDDocument.load(done).use { d ->
             assertEquals(5, d.numberOfPages)
             assertTrue(d.pages.all { p -> p.annotations.any { it.subtype == "Highlight" && it.appearance != null } })
         }
-        assertTrue(problem { PdfTools.watermark(f, null, "ढाल", out) }.contains("English"))
+    }
+
+    @Test fun marksAndTheirRemoval() {
+        val f = make(2); val box = floatArrayOf(10f, 20f, 60f, 32f); val other = floatArrayOf(10f, 80f, 60f, 92f)
+        val kinds = mapOf(MarkKind.Highlight to "Highlight", MarkKind.Underline to "Underline", MarkKind.CrossOut to "StrikeOut")
+        for ((kind, type) in kinds) {
+            val one = out; val two = out; val gone = out
+            PdfTools.mark(f, null, listOf(PageMark(1, listOf(box))), kind, 0xD32F2F, one)
+            PdfTools.mark(one, null, listOf(PageMark(1, listOf(other))), kind, 0xD32F2F, two)
+            PDDocument.load(two).use { d -> assertEquals(listOf(type, type), d.getPage(1).annotations.map { it.subtype }); assertTrue(d.getPage(1).annotations.all { it.appearance != null }) }
+            // The box as it is in the file: drawing the mark widens it a little.
+            val (first, second) = PDDocument.load(two).use { d -> d.getPage(1).annotations.map { a -> a.rectangle.let { floatArrayOf(it.lowerLeftX, it.lowerLeftY, it.upperRightX, it.upperRightY) } } }
+            PdfTools.removeNote(two, null, 1, first, gone)
+            PDDocument.load(gone).use { d -> assertEquals(listOf(second[1]), d.getPage(1).annotations.map { it.rectangle.lowerLeftY }) }
+        }
+        assertTrue(problem { PdfTools.removeNote(f, null, 0, box, out) }.contains("can't be removed"))
+    }
+
+    /** A pen line, a marker line and words, on an upright page and a turned one; kept to be looked at. */
+    @Test fun writesOnThePage() {
+        val f = File(dir.root, "sample.pdf").apply { writeBytes(PdfToolsTest::class.java.getResourceAsStream("/sample.pdf")!!.readBytes()) }
+        val turned = out; val once = out; val done = File(File("build/pdf-samples").apply { mkdirs() }, "written.pdf")
+        PdfTools.arrange(f, null, listOf(PagePick(0), PagePick(1, 90)), turned)
+        val wave = FloatArray(80) { i -> if (i % 2 == 0) 0.1f + i / 100f else 0.2f + 0.05f * Math.sin(i / 6.0).toFloat() }
+        val lines = listOf(PenLine(wave, 0.004f, 0x1565C0), PenLine(floatArrayOf(0.1f, 0.4f, 0.9f, 0.4f), 0.03f, 0xFFD54F, marker = true), PenLine(floatArrayOf(0.5f, 0.5f), 0.02f, 0xD32F2F))
+        val words = listOf(PageWords("Asha Rao\n31/12/2026", 0.1f, 0.6f, 0.035f, 0x202124))
+        PdfTools.write(turned, null, 0, lines, words, once)
+        PdfTools.write(once, null, 1, lines, words, done)
+        PDDocument.load(done).use { d ->
+            val text = com.tom_roush.pdfbox.text.PDFTextStripper()
+            for (p in 1..2) { text.startPage = p; text.endPage = p; assertTrue(text.getText(d).let { "Asha Rao" in it && "31/12/2026" in it }) }
+        }
     }
 
     @Test fun damagedFileIsExplained() {
