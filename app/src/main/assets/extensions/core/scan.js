@@ -2,8 +2,9 @@
 // Run in every frame of a tab only when you open "Save video / audio" (background.js, listMedia):
 // the page's own <video>/<audio> (what each plays and its <source>s), links to media files
 // (music and podcast sites), and the og:video / og:audio a page declares. Nothing stays behind:
-// the last expression is the answer, and the script is gone after it.
-(() => {
+// the last expression is the answer (a promise the engine waits for). On a social site the post's
+// own data is read too (social.js, run just before this): its videos and photos at full size.
+(async () => {
   const items = [];
   const seen = new Set();
   const add = o => {
@@ -47,5 +48,7 @@
     const u = abs(m.getAttribute("content") || "");
     if (/^https?:/i.test(u)) add({ kind: p.includes("audio") ? "audio" : "meta", url: u });
   }
-  return { url: location.href, top: window === window.top, title: document.title || "", items };
+  let social = null;
+  try { social = await DhaalSocial.read(); } catch (e) {}
+  return { social, url: location.href, top: window === window.top, title: document.title || "", items };
 })();

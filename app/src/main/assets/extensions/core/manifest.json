@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Dhaal core",
-  "version": "1.9",
+  "version": "1.10",
   "description": "Routes Dhaal's traffic through Tor when the VPN is on, controls video speed and page zoom, finds the videos and music a page plays (for Save video / audio), and reads a page for Dhaal AI when asked. Its content scripts stay off Google's sign-in pages (browser/SignInPolicy.kt).",
   "browser_specific_settings": {
     "gecko": {

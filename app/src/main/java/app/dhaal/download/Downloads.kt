@@ -190,10 +190,11 @@ object Downloads {
     }
 
     fun start(r: SaveRequest): SaveJob {
-        val ext = if (r.kind == MediaKind.File) {
+        val photo = r.kind == MediaKind.Photo
+        val ext = if (photo) MediaTypes.photoExt(r.url, r.mime) else if (r.kind == MediaKind.File) {
             if (r.audioOnly && !MediaTypes.isAudio(r.url, r.mime)) "m4a" else MediaTypes.extFor(r.url, r.mime)
         } else if (r.audioOnly) "m4a" else "mp4"
-        val job = SaveJob(newId(), r, r.fileName ?: MediaTypes.fileName(r.title, r.url, ext, r.audioOnly), System.currentTimeMillis())
+        val job = SaveJob(newId(), r, r.fileName ?: MediaTypes.fileName(r.title, r.url, ext, r.audioOnly, photo), System.currentTimeMillis())
         jobs.add(0, job)
         launch(job) { run(job, r) }
         return job
@@ -294,6 +295,7 @@ object Downloads {
         MediaKind.Hls -> saveHls(job, r)
         MediaKind.Dash -> saveDash(job, r)
         MediaKind.YouTube -> saveYouTube(job, r)
+        MediaKind.Photo -> savePhoto(job, r)
     }
 
     /** YouTube's addresses are bound to the network identity that asked and die after a few hours. */
@@ -411,6 +413,23 @@ object Downloads {
 
     private fun running(job: SaveJob) {
         if (job.state == SaveState.Waiting) { job.state = SaveState.Running; job.message = "" }
+    }
+
+    /** A picture, as the site delivers it, into Pictures/Dhaal (the gallery shows it). */
+    private suspend fun savePhoto(job: SaveJob, r: SaveRequest) {
+        val res = Net.open(r.url, origin(r), onWait = waiting(job))
+        running(job)
+        res.use {
+            if (!res.ok) throw Net.httpError(res.status)
+            val mime = res.mime?.substringBefore(';')?.trim()?.lowercase()
+            // A login or "not available" page answered in the picture's place.
+            if (mime != null && mime.startsWith("text/")) throw SaveException("The site sent a page instead of the photo. Open the post again, then retry.")
+            val ext = MediaTypes.photoExt(res.url, mime)
+            job.total = res.total.coerceAtLeast(0)
+            job.name = MediaTypes.fileName(r.title, r.url, ext, photo = true)
+            val target = StoreTarget.create(app, job.name, MediaTypes.mimeFor(ext))
+            finishInto(job, target) { target.output().use { out -> copyResuming(res, out, job, origin(r)) } }
+        }
     }
 
     /** A plain file: straight into Downloads, or (Audio only from a video) through a temporary copy. */

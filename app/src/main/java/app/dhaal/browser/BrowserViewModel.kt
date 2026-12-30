@@ -313,7 +313,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     /** Starts saving, after asking (once) to show its progress and, on Android 8–9, for storage. */
     fun saveMedia(r: SaveRequest) = withSavePermissions {
         Downloads.start(r)
-        events.tryEmit(BrowserEvent.Message("Saving to Downloads/${StoreTarget.FOLDER}"))
+        events.tryEmit(BrowserEvent.Message("Saving to " + when {
+            r.kind == app.dhaal.download.MediaKind.Photo -> "Pictures"
+            r.audioOnly -> "Music"
+            else -> "Movies"
+        } + "/${StoreTarget.FOLDER}"))
     }
 
     private fun withSavePermissions(go: () -> Unit) {

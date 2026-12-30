@@ -142,7 +142,8 @@ function onMediaResponse(d) {
   }
   let size = 0;
   const total = header(h, "content-range").match(/\/(\d+)\s*$/);
-  if (total) size = Number(total[1]);
+  if (manifest) size = 0; // the list of pieces is a few hundred bytes; the video is not
+  else if (total) size = Number(total[1]);
   else if (d.statusCode === 200) size = Number(header(h, "content-length")) || 0;
   remember(d.tabId, { url: d.url, mime, size, type: d.type });
 }
@@ -169,13 +170,19 @@ try {
 browser.tabs.onUpdated.addListener((tabId, info) => { if (info.status === "loading") found.delete(tabId); });
 browser.tabs.onRemoved.addListener(tabId => found.delete(tabId));
 
+let noTabs = ""; // the sites of the tabs there were, when none was the one asked for (for the log)
 /** What the page has to save: the responses seen, plus its own media elements and links. */
 async function listMedia(m) {
   const t = (await candidates(m.url))[0];
-  if (!t) return null;
+  if (!t) { noTabs = await browser.tabs.query({}).then(l => l.map(t => (t.active ? "*" : "") + hostOf(t.url)).join(" "), String); return null; }
   let frames = [];
-  try { frames = await browser.tabs.executeScript(t.id, { file: "/scan.js", allFrames: true, matchAboutBlank: true }); } catch (e) {
-    try { frames = await browser.tabs.executeScript(t.id, { file: "/scan.js" }); } catch (e2) {}
+  // Now, not when the page has finished loading (the default): a page that streams a video may
+  // never finish, and the sheet waited until it gave up ("Couldn't look into this page yet").
+  const now = { runAt: "document_start" };
+  const run = where => browser.tabs.executeScript(t.id, { file: "/social.js", ...now, ...where })
+    .then(() => browser.tabs.executeScript(t.id, { file: "/scan.js", ...now, ...where }));
+  try { frames = await run({ allFrames: true, matchAboutBlank: true }); } catch (e) {
+    try { frames = await run({}); } catch (e2) {}
   }
   return { title: t.title || "", url: t.url || "", net: found.get(t.id) || [], frames: (frames || []).filter(Boolean) };
 }
@@ -215,7 +222,7 @@ function connect() {
     if (m.type === "media?") {
       listMedia(m).then(r => {
         // JSON round trip: a NaN (a video's unknown duration) in a port message crashes the app.
-        const answer = JSON.parse(JSON.stringify({ type: "media", id: m.id, found: !!r, ...(r || {}) }));
+        const answer = JSON.parse(JSON.stringify({ type: "media", id: m.id, found: !!r, ...(r || { tabs: noTabs })  }));
         try { port.postMessage(answer); } catch (e) {}
       });
     }

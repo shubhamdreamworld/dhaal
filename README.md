@@ -1,4 +1,4 @@
-# Dhaal Browser (0.2.1)
+# Dhaal Browser (0.2.4)
 
 Android privacy browser on GeckoView (the Firefox engine) with uBlock Origin built in, one-tap
 Tor, on-device AI, video tools, background play, a reader and a library.
@@ -76,9 +76,9 @@ WebAuthn), which GeckoView has always depended on and which is not a logging tra
 release dependency tree has no `datatransport` entry; the merged release manifest has no
 transport component.
 
-## Save video / audio
+## Save video / audio / photo
 
-Menu → Save video / audio (or the badge in the address bar, or a long press on a video):
+Menu → Save video / audio / photo (or the badge in the address bar, or a long press on a video):
 
 - Plain files (`<video>`/`<audio>`, links, `og:video`), HLS (`.m3u8`, pieces joined, AES-128
   decrypted) and DASH (`.mpd`, picture and sound joined on the phone by `MediaMuxer`) are found
@@ -90,7 +90,12 @@ Menu → Save video / audio (or the badge in the address bar, or a long press on
   (M4A/AAC or Opus, saved as `.m4a` / `.weba`). Files are fetched in 9 MB pieces (YouTube slows
   whole-file requests); an expired address (a Retry hours later) is resolved again. Live streams,
   members-only and age-restricted videos are refused with a reason.
-- Videos go to **Movies/Dhaal**, music to **Music/Dhaal**, other files to Downloads/Dhaal
+- **Social sites** (`extensions/core/social.js`, run only when the sheet is opened): on Instagram and
+  Threads the post's own data names its videos and photos; a phone that isn't logged in gets them
+  from Instagram's public embed page. Elsewhere (X, Facebook, Pinterest, Reddit…) videos are found
+  as on any site, and the big pictures on screen are offered. Private posts need a login that
+  follows the account. When a site changes and this stops working, start with `social.js`.
+- Videos go to **Movies/Dhaal**, music to **Music/Dhaal**, photos to **Pictures/Dhaal**, other files to Downloads/Dhaal
   (MediaStore; Android 8–9 use the folders directly). Dhaal remembers, per site, whether you
   chose Video or Audio only last time and makes that the filled button.
 - The bytes are asked for the way NewPipe's player asks (`download/YtFetch.kt`: a POST with a

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
@@ -92,11 +93,11 @@ import app.dhaal.download.Quality
 fun DownloadBadge(tab: Tab, onClick: () -> Unit) {
     if (tab.isNewTab) return
     val found = tab.mediaFound
-    if (found == 0 && tab.media == null && !YtUrl.isVideoPage(tab.url)) return
+    if (found == 0 && tab.media == null && !YtUrl.isVideoPage(tab.url) && !MediaTypes.isSocial(tab.url)) return
     val scheme = MaterialTheme.colorScheme
     IconButton(onClick = onClick) {
         Box {
-            Icon(Icons.Rounded.Download, "Save video or audio", tint = scheme.primary, modifier = Modifier.size(22.dp))
+            Icon(Icons.Rounded.Download, "Save video, audio or photo", tint = scheme.primary, modifier = Modifier.size(22.dp))
             if (found > 0) {
                 Text(
                     if (found > 9) "9+" else "$found",
@@ -121,14 +122,22 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
     var round by remember { mutableIntStateOf(0) }
     LaunchedEffect(tab.id, ask, round) {
         page = null
-        page = runCatching { MediaFinder.find(tab, ask.src) }.getOrElse { PageMedia(emptyList(), false, false, false, false) }
+        page = try {
+            MediaFinder.find(tab, ask.src)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // another tab or "Look again": its own search answers, not this one's "couldn't look"
+        } catch (e: Exception) {
+            android.util.Log.w("Dhaal", "looking for media failed", e)
+            PageMedia(emptyList(), false, false, false, false)
+        }
     }
     val pageUrl = tab.url.takeIf { it.startsWith("http") }
     // Several things on one page (owner, 26 Nov 2026: "no multiple downloads option"): the sheet
     // stays open after each save and marks what is already saving; "Save all" takes them all.
     val saving = remember(tab.id, ask) { mutableStateListOf<String>() }
     fun save(m: FoundMedia, audioOnly: Boolean, quality: Quality? = null, close: Boolean = (page?.items?.size ?: 0) <= 1) {
-        Downloads.rememberChoice(pageUrl, audioOnly)
+        val photo = m.kind == MediaKind.Photo
+        if (!photo) Downloads.rememberChoice(pageUrl, audioOnly)
         // A link with no name of its own keeps the file's name, not the page's (every file of a
         // page would otherwise be called after it).
         val r = if (m.kind == MediaKind.YouTube) {
@@ -150,9 +159,9 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
     val scheme = MaterialTheme.colorScheme
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-            Text("Save video or audio", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+            Text("Save video, audio or photo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
             Text(
-                "Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}" + if (vm.vpn.enabled) " · through the private VPN" else "",
+                "Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}, photos to Pictures/${StoreTarget.FOLDER}" + if (vm.vpn.enabled) " · through the private VPN" else "",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp),
             )
             Spacer(Modifier.height(8.dp))
@@ -161,7 +170,7 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
                 p == null -> Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(14.dp))
-                    Text("Looking for videos and music on this page…")
+                    Text("Looking for videos, music and photos…")
                 }
                 p.items.isEmpty() -> Notice(
                     when {
@@ -169,6 +178,8 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
                         !p.answered -> "Couldn't look into this page yet. Reload it, or try again in a moment."
                         p.youtube -> "Open a video on YouTube (a watch, Shorts or youtu.be page), then tap Save video / audio."
                         p.protected -> "This video is protected and can't be saved."
+                        p.needsLogin -> "This site isn't showing the post. If it asks you to log in, log in here in Dhaal, open the post, then tap Look again. A private account's posts need a login that follows it."
+                        p.social -> "Nothing to save on screen. Open the post, reel or photo itself, then tap Save."
                         p.hiddenPlayer -> "This player hides its video. Play it for a few seconds, then tap Look again."
                         else -> "No video is playing on this page. On a page that lists videos, open one (tap it), let it start, then tap Save. Each video's own page can be saved."
                     },
@@ -181,7 +192,7 @@ fun SaveMediaSheet(vm: BrowserViewModel, tab: Tab, ask: SaveMediaAsk, onDismiss:
                         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${savable.size} found", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             Button(enabled = left.isNotEmpty(), onClick = {
-                                left.forEach { save(it, audioOnly = it.audio || preferAudio == true, close = false) }
+                                left.forEach { save(it, audioOnly = it.audio || (preferAudio == true && it.kind != MediaKind.Photo), close = false) }
                                 onOpenDownloads()
                             }) {
                                 Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
@@ -221,6 +232,7 @@ private fun describe(m: FoundMedia): String {
     val parts = ArrayList<String>()
     parts += when {
         m.kind == MediaKind.YouTube -> "YouTube"
+        m.kind == MediaKind.Photo -> "Photo"
         m.kind != MediaKind.File && m.audio -> "Audio stream"
         m.kind != MediaKind.File -> "Video stream"
         m.audio -> "Audio"
@@ -250,11 +262,11 @@ private fun MediaRow(m: FoundMedia, preferAudio: Boolean?, saving: Boolean, onSa
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(12.dp), color = scheme.surfaceContainerHighest, modifier = Modifier.size(40.dp)) {
-                Icon(if (m.audio) Icons.Rounded.MusicNote else Icons.Rounded.Movie, null, Modifier.padding(9.dp))
+                Icon(if (m.kind == MediaKind.Photo) Icons.Rounded.Image else if (m.audio) Icons.Rounded.MusicNote else Icons.Rounded.Movie, null, Modifier.padding(9.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                val name = m.title.ifBlank { MediaTypes.fileName("", m.url, MediaTypes.extFor(m.url, m.mime), m.audio).substringBeforeLast('.') }
+                val name = m.title.ifBlank { MediaTypes.fileName("", m.url, MediaTypes.extFor(m.url, m.mime), m.audio, m.kind == MediaKind.Photo).substringBeforeLast('.') }
                 Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(describe(m), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -264,6 +276,7 @@ private fun MediaRow(m: FoundMedia, preferAudio: Boolean?, saving: Boolean, onSa
         when {
             m.protected -> Text("This video is protected and can't be saved.", style = MaterialTheme.typography.bodyMedium, color = scheme.error)
             m.live -> Text("This is a live stream. It can't be saved.", style = MaterialTheme.typography.bodyMedium, color = scheme.error)
+            m.kind == MediaKind.Photo -> Button(onClick = { onSave(m, false, null) }) { Icon(Icons.Rounded.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Save photo") }
             m.audio && m.audioQualities.size <= 1 -> Button(onClick = { onSave(m, true, m.audioQualities.firstOrNull()) }) { Text("Save audio") }
             else -> {
                 val videoFilled = preferAudio != true
@@ -314,7 +327,7 @@ fun DownloadsPage(onPhoneDownloads: () -> Unit, onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text("Nothing saved yet", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "On a page with a video or a song, tap the download button in the address bar, or Menu → Save video / audio. Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}.",
+                        "On a page with a video or a song, tap the download button in the address bar, or Menu → Save video / audio / photo. Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}, photos to Pictures/${StoreTarget.FOLDER}.",
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -332,6 +345,7 @@ fun DownloadsPage(onPhoneDownloads: () -> Unit, onBack: () -> Unit) {
 private fun JobRow(j: SaveJob, onOpen: () -> Unit, onShare: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val icon: ImageVector = when {
+        j.mime.startsWith("image/") || j.request?.kind == MediaKind.Photo -> Icons.Rounded.Image
         j.mime.startsWith("audio/") || j.request?.audioOnly == true -> Icons.Rounded.MusicNote
         j.mime.startsWith("video/") || (j.request?.kind?.let { it != MediaKind.File } == true && j.request?.audioOnly != true) || MediaTypes.extOf(j.name) in MediaTypes.videoExt -> Icons.Rounded.Movie
         else -> Icons.AutoMirrored.Rounded.InsertDriveFile

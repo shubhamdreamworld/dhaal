@@ -29,6 +29,9 @@ object CoreLink {
         if (port != null) block()
     }
 
+    /** The background script is there to be asked. */
+    val ready: Boolean get() = port != null
+
     /** The background script connected (or reconnected). */
     fun connected(p: WebExtension.Port) {
         port = p

@@ -103,7 +103,7 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.History, Icons.Rounded.History, "History"),
             Triple(MenuAction.Downloads, Icons.Rounded.Download, "Downloads"),
             // Owner, 29 Oct 2026: save the page's videos and music.
-            Triple(MenuAction.SaveMedia, Icons.Rounded.VideoLibrary, "Save video / audio"),
+            Triple(MenuAction.SaveMedia, Icons.Rounded.VideoLibrary, "Save video / audio / photo"),
             Triple(MenuAction.Find, Icons.Rounded.FindInPage, "Find in page"),
             Triple(MenuAction.Zoom, Icons.Rounded.ZoomIn, "Zoom"),
             Triple(MenuAction.Desktop, Icons.Rounded.DesktopWindows, if (tab.desktopMode) "Mobile site" else "Desktop site"),
@@ -379,7 +379,14 @@ fun PromptHost(vm: BrowserViewModel, onPickFiles: (PendingPrompt.File) -> Unit) 
                     }
                 }
                 if (p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE && p.src != null) {
-                    MenuRow(Icons.Rounded.Download, "Download image") { vm.download(p.src, null, null, vm.selected?.private == true); done() }
+                    MenuRow(Icons.Rounded.Download, "Download image") {
+                        val private = vm.selected?.private == true
+                        // Through Dhaal itself (the page's login and referrer, into the gallery);
+                        // Android's download manager has neither and social sites refuse it.
+                        if (p.src.startsWith("http")) vm.saveMedia(app.dhaal.download.SaveRequest(app.dhaal.download.MediaKind.Photo, p.src, false, "", vm.selected?.url, private))
+                        else vm.download(p.src, null, null, private)
+                        done()
+                    }
                     MenuRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open image in new tab") { vm.newTab(p.src, private = vm.selected?.private == true); done() }
                 }
             }

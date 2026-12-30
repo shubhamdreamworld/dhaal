@@ -3,6 +3,16 @@
 Last updated: 2026-11-26 night (see "26 Nov 2026 — 0.2.2 and 0.2.3" just below). Before that: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so another agent or Claude account can continue.
 Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
 
+## 30 Dec 2026 — 0.2.4: saving from Instagram and other social sites (clone at E:\meeraventures\apps\dhaal)
+
+- What changed is in CHANGELOG 0.2.4. Checked on an emulator (Android 17, x86_64), not logged in, by saving real
+  files: an Instagram reel, a two-photo post and a single photo; Threads, X and Facebook videos; X and Pinterest photos;
+  a long-pressed picture; an ordinary video page. (The emulator's own system crashed twice in its graphics driver; Dhaal did not.)
+- **Not checked:** logged-in feeds, stories and private accounts, TikTok, Reddit, a real phone.
+- **Release not built. The key in this clone (`1989de64…`) is not the final one.** The published 0.2.3 and both phones
+  use `72a72c…`, which is on the other PC (`D:\MeeraVentures`). Build the release there, or the update won't install.
+- Facebook gives a phone without a login 360p only.
+
 ## 26 Nov 2026 — 0.2.2 and 0.2.3 (newest first; repo now at D:\MeeraVentures\apps\dhaal)
 
 The release key on this PC (`keystore/`, SHA-256 72a72c…) is final (owner). Both phones have 0.2.3 installed from this PC.

@@ -18,8 +18,8 @@ import kotlin.coroutines.resume
 
 /**
  * A file being written into the phone's public media folders, where the gallery and the music
- * apps find it: videos in Movies/Dhaal, music in Music/Dhaal (owner, 30 Oct 2026), anything else
- * in Downloads/Dhaal. Android 10 and later: through MediaStore, hidden from other apps
+ * apps find it: videos in Movies/Dhaal, music in Music/Dhaal (owner, 30 Oct 2026), pictures in
+ * Pictures/Dhaal, anything else in Downloads/Dhaal. Android 10 and later: through MediaStore, hidden from other apps
  * (IS_PENDING) until it is complete. Android 8–9: the folder itself (needs the storage
  * permission, asked before the download starts) and a media scan at the end.
  */
@@ -67,10 +67,11 @@ class StoreTarget private constructor(
     companion object {
         const val FOLDER = "Dhaal"
 
-        /** Where a file of [mime] goes, as the user sees it: "Movies/Dhaal", "Music/Dhaal" or "Downloads/Dhaal". */
+        /** Where a file of [mime] goes, as the user sees it: "Movies/Dhaal", "Music/Dhaal", "Pictures/Dhaal" or "Downloads/Dhaal". */
         fun folderName(mime: String?): String = when {
             mime.orEmpty().startsWith("video/") -> "Movies/$FOLDER"
             mime.orEmpty().startsWith("audio/") -> "Music/$FOLDER"
+            mime.orEmpty().startsWith("image/") -> "Pictures/$FOLDER"
             else -> "Downloads/$FOLDER"
         }
 
@@ -78,6 +79,7 @@ class StoreTarget private constructor(
         private fun directory(mime: String): String = when {
             mime.startsWith("video/") -> Environment.DIRECTORY_MOVIES
             mime.startsWith("audio/") -> Environment.DIRECTORY_MUSIC
+            mime.startsWith("image/") -> Environment.DIRECTORY_PICTURES
             else -> Environment.DIRECTORY_DOWNLOADS
         }
 
@@ -85,6 +87,7 @@ class StoreTarget private constructor(
         private fun collection(mime: String): Uri = when {
             mime.startsWith("video/") -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             mime.startsWith("audio/") -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            mime.startsWith("image/") -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             else -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
 

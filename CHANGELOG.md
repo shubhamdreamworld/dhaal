@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.4 (versionCode 6) — 30 December 2026
+
+### Save video / audio / photo — Instagram and other social sites
+- **Instagram videos and photos can be saved, with or without a login** (owner: "I am unable to
+  download Instagram link or any social media video photo with or without login"). Its player
+  asks for a few hundred bytes at a time behind a `blob:` address, so there was no file to offer.
+  Dhaal now reads the post's own data when the sheet is opened (`extensions/core/social.js`):
+  the page's JSON, else the post's page once more, else Instagram's public embed page, which is
+  what a phone without a login needs. Reels, single photos and posts with several of each; Threads too.
+- **Photos** are new, on Instagram, Threads, X (original size), Facebook, Pinterest, Reddit and
+  other social sites. They go to **Pictures/Dhaal**. "Download image" on a long press now goes
+  through Dhaal itself (the page's referrer and login) into the same folder.
+- The Save button always shows on social sites, and the sheet says when a login is needed.
+- **"Couldn't look into this page yet"**: the page scan waited for the page to finish loading,
+  which a page streaming a video may never do. It now runs at once. A cancelled search can no
+  longer overwrite the newer one's answer.
+- A stream's size is no longer shown as its playlist's ("446 B").
+- Tests: `node --test app/src/test/js/social.test.mjs` (7), and 2 more unit tests (78 in all).
+
 ## 0.2.1 (versionCode 3) — 30 October 2026
 
 ### Save video / audio — YouTube "The site refused"

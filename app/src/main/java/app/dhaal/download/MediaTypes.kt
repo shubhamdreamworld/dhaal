@@ -15,6 +15,8 @@ enum class MediaKind {
     Dash,
     /** A YouTube video: picture and sound as two plain files from the extractor, joined on the phone. */
     YouTube,
+    /** A picture, saved as delivered. */
+    Photo,
 }
 
 /** One choice of picture size in a stream ("720p · ~85 MB"). */
@@ -61,11 +63,15 @@ data class FoundMedia(
     val qualities: List<Quality> = emptyList(),
     /** Sound tracks on their own (YouTube), highest bit rate first. */
     val audioQualities: List<Quality> = emptyList(),
-)
+) {
+    /** Pieces listed in a playlist (HLS or DASH). */
+    val isStream: Boolean get() = kind == MediaKind.Hls || kind == MediaKind.Dash
+}
 
 object MediaTypes {
     val videoExt = setOf("mp4", "m4v", "webm", "mkv", "mov", "3gp", "ogv", "avi", "flv")
     val audioExt = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav", "weba", "mka", "amr")
+    val imageExt = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "heic")
     private val hlsMimes = setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl")
     /** Pieces of a stream: never offered on their own (one would be a few seconds of it). */
     private val pieceExt = setOf("ts", "m4s", "m4f", "cmfv", "cmfa", "aac_seg")
@@ -125,6 +131,17 @@ object MediaTypes {
         }
     }
 
+    /** The extension a picture is saved under: what the server says it is, else the address's own. */
+    fun photoExt(url: String, mime: String?): String = when (bare(mime)) {
+        "image/jpeg", "image/jpg" -> "jpg"
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        "image/avif" -> "avif"
+        "image/heic", "image/heif" -> "heic"
+        else -> extOf(url).takeIf { it in imageExt }?.replace("jpeg", "jpg") ?: "jpg"
+    }
+
     /** The type Android files a saved name under (so the gallery and music apps find it). */
     fun mimeFor(ext: String): String = when (ext.lowercase()) {
         "mp4", "m4v" -> "video/mp4"
@@ -144,6 +161,8 @@ object MediaTypes {
         "wav" -> "audio/wav"
         "mka" -> "audio/x-matroska"
         "amr" -> "audio/amr"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png", "webp", "gif", "avif", "heic" -> "image/${ext.lowercase()}"
         else -> "application/octet-stream"
     }
 
@@ -153,7 +172,7 @@ object MediaTypes {
      * A file name from the page's title ("My song.mp3"), or from the address when the title is
      * empty. Characters Android or a computer would refuse are dropped; long titles are cut.
      */
-    fun fileName(title: String, url: String, ext: String, audioOnly: Boolean = false): String {
+    fun fileName(title: String, url: String, ext: String, audioOnly: Boolean = false, photo: Boolean = false): String {
         var base = title.replace(unsafe, " ").replace(Regex("\\s+"), " ").trim().trim('.', ' ')
         if (base.isEmpty()) {
             val path = url.substringBefore('#').substringBefore('?').substringAfter("://").substringAfter('/', "")
@@ -162,7 +181,7 @@ object MediaTypes {
                 .substringBeforeLast('.').replace(unsafe, " ").replace(Regex("\\s+"), " ").trim().trim('.', ' ')
         }
         if (base.isEmpty() || base.equals("index", true) || base.equals("master", true) || base.equals("playlist", true) || base.equals("manifest", true)) {
-            base = if (audioOnly) "Dhaal audio" else "Dhaal video"
+            base = if (photo) "Dhaal photo" else if (audioOnly) "Dhaal audio" else "Dhaal video"
         }
         // The name already ends in the extension (a title like "clip.mp4"): don't double it.
         if (base.endsWith(".$ext", true)) base = base.dropLast(ext.length + 1)
@@ -205,6 +224,12 @@ object MediaTypes {
         return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" ||
             host.endsWith(".googlevideo.com") || host == "youtube-nocookie.com" || host.endsWith(".youtube-nocookie.com")
     }
+
+    private val socialHost = Regex("""(?i)(.*\.)?(instagram\.com|threads\.(com|net)|facebook\.com|fb\.watch|x\.com|twitter\.com|tiktok\.com|pinterest\.[a-z.]+|reddit\.com|linkedin\.com|tumblr\.com|snapchat\.com|sharechat\.com|bsky\.app|vk\.com)""")
+
+    /** A social site (the same list as social.js): its pages always offer the Save button, for photos too. */
+    fun isSocial(url: String): Boolean =
+        socialHost.matches(url.substringAfter("://", "").substringBefore('/').substringBefore(':'))
 
     /** [ref] made absolute against [base] (a playlist's address); null when it isn't an address. */
     fun resolve(base: String, ref: String): String? =

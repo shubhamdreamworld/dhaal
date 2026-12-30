@@ -21,6 +21,10 @@ data class PageMedia(
     val answered: Boolean,
     /** A YouTube video page whose streams could not be read: why, for the sheet. */
     val youtubeError: String? = null,
+    /** The page is a social site's. */
+    val social: Boolean = false,
+    /** The site shows only its login page, or gave nothing for the post in the address. */
+    val needsLogin: Boolean = false,
 )
 
 /**
@@ -34,6 +38,7 @@ object MediaFinder {
     private class Raw(
         val url: String, val mime: String?, val size: Long, val w: Int, val h: Int, val dur: Double,
         val text: String, val drm: Boolean, val playing: Boolean, val link: Boolean, val audioEl: Boolean = false,
+        val photo: Boolean = false,
     )
 
     private fun strip(u: String) = u.substringBefore('#')
@@ -41,13 +46,33 @@ object MediaFinder {
     suspend fun find(tab: Tab, extraSrc: String? = null): PageMedia {
         val youtube = MediaTypes.isYoutube(tab.url)
         if (youtube && YtUrl.isVideoPage(tab.url)) return findYouTube(tab)
-        val answer = CoreLink.ask(JSONObject().put("type", "media?").put("url", tab.url), 6000)
+        suspend fun look() = CoreLink.ask(JSONObject().put("type", "media?").put("url", tab.url), 15_000)
+        // A tab the engine is still setting up isn't known to the extension yet: once more, shortly after.
+        val first = look()
+        val answer = first?.takeIf { it.optBoolean("found") } ?: run {
+            android.util.Log.w("Dhaal", "the page didn't answer (connected=${CoreLink.ready}, answer=${first != null}, tabs=${first?.optString("tabs")}); looking once more")
+            kotlinx.coroutines.delay(1200)
+            look()
+        }
         val raws = ArrayList<Raw>()
         var drm = false
         var blob = false
         extraSrc?.takeIf { it.startsWith("http") }?.let { raws += Raw(it, null, 0, 0, 0, 0.0, "", false, true, false) }
         val frames = answer?.optJSONArray("frames") ?: JSONArray()
-        for (i in 0 until frames.length()) {
+        // A social site's post, read from its own data (social.js): exactly what the post holds, so
+        // the neighbours' videos and the player's own copy of the same one are left out.
+        val social = (0 until frames.length()).firstNotNullOfOrNull { frames.optJSONObject(it)?.optJSONObject("social") }
+        val post = social?.optBoolean("post") == true
+        social?.optJSONArray("items")?.let { list ->
+            for (k in 0 until list.length()) {
+                val o = list.optJSONObject(k) ?: continue
+                raws += Raw(
+                    o.optString("url"), if (o.optString("kind") == "photo") null else "video/mp4", 0, o.optInt("w"), o.optInt("h"), o.optDouble("dur", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    o.optString("text"), false, false, false, photo = o.optString("kind") == "photo",
+                )
+            }
+        }
+        if (!post) for (i in 0 until frames.length()) {
             val items = frames.optJSONObject(i)?.optJSONArray("items") ?: continue
             for (k in 0 until items.length()) {
                 val o = items.optJSONObject(k) ?: continue
@@ -61,7 +86,7 @@ object MediaFinder {
                 )
             }
         }
-        val net = answer?.optJSONArray("net") ?: JSONArray()
+        val net = answer?.optJSONArray("net")?.takeIf { !post } ?: JSONArray()
         for (i in 0 until net.length()) {
             val o = net.optJSONObject(i) ?: continue
             raws += Raw(o.optString("url"), o.optString("mime").ifEmpty { null }, o.optLong("size"), 0, 0, 0.0, "", false, false, false)
@@ -77,10 +102,10 @@ object MediaFinder {
         val linkOnly = HashSet<String>()
         for (r in raws) {
             if (youtube && MediaTypes.isYoutube(r.url)) continue
-            val kind = MediaTypes.kindOf(r.url, r.mime) ?: continue
+            val kind = if (r.photo) MediaKind.Photo else MediaTypes.kindOf(r.url, r.mime) ?: continue
             val key = strip(r.url)
             val old = byUrl[key]
-            val title = if (r.link) MediaTypes.linkTitle(r.text).takeIf { it.lowercase() !in shared }.orEmpty() else pageTitle
+            val title = if (r.link) MediaTypes.linkTitle(r.text).takeIf { it.lowercase() !in shared }.orEmpty() else r.text.ifBlank { pageTitle }
             val f = FoundMedia(
                 url = r.url, kind = kind, audio = MediaTypes.isAudio(r.url, r.mime) || r.audioEl || old?.audio == true,
                 mime = r.mime ?: old?.mime, size = maxOf(r.size, old?.size ?: 0), width = maxOf(r.w, old?.width ?: 0), height = maxOf(r.h, old?.height ?: 0),
@@ -94,7 +119,7 @@ object MediaFinder {
         // Streams: read the playlists to learn what they are.
         // A master playlist doesn't say how long it is; the player does (for the size estimate).
         val playing = maxOf(tab.media?.durationSec ?: 0.0, raws.maxOfOrNull { it.dur } ?: 0.0)
-        val streams = byUrl.values.filter { it.kind != MediaKind.File }.take(MAX_STREAMS)
+        val streams = byUrl.values.filter { it.isStream }.take(MAX_STREAMS)
             .map { if (it.durationSec > 0 || strip(it.url) in linkOnly) it else it.copy(durationSec = playing) }
         val origin = Origin(tab.url, tab.private)
         val parts = HashSet<String>() // media playlists that a master already covers
@@ -103,16 +128,19 @@ object MediaFinder {
         }
         for ((s, d) in read) byUrl[strip(s.url)] = d ?: s
         parts.forEach { byUrl.remove(strip(it)) }
-        byUrl.keys.removeAll { k -> k !in linkOnly && byUrl[k]?.kind != MediaKind.File && read.none { strip(it.first.url) == k } }
+        byUrl.keys.removeAll { k -> k !in linkOnly && byUrl[k]?.isStream == true && read.none { strip(it.first.url) == k } }
 
-        val items = byUrl.values.sortedWith(
+        // A post keeps its own order.
+        val items = if (post) byUrl.values.toList() else byUrl.values.sortedWith(
             compareBy<FoundMedia> { strip(it.url) in linkOnly } // what plays first, links after
+                .thenBy { it.kind == MediaKind.Photo }
                 .thenBy { it.audio }
-                .thenByDescending { it.kind != MediaKind.File }
+                .thenByDescending { it.isStream }
                 .thenByDescending { it.size },
         )
-        val streamFound = items.any { it.kind != MediaKind.File }
-        return PageMedia(items, drm, blob && !streamFound, youtube, answer != null && answer.optBoolean("found"))
+        val streamFound = items.any { it.isStream }
+        return PageMedia(items, drm, blob && !streamFound, youtube, answer != null && answer.optBoolean("found"),
+            social = social != null, needsLogin = social?.optBoolean("login") == true || social?.optBoolean("missing") == true)
     }
 
     /** A YouTube video page: one entry, its picture sizes and sound tracks from the extractor ([YouTube]). */
@@ -169,7 +197,7 @@ object MediaFinder {
                     qualities = videos.distinctBy { it.height }.map { Quality(it.id, it.height, it.bandwidth, ((it.bandwidth + audioBits) / 8 * dur).toLong()) },
                 )
             }
-            MediaKind.File, MediaKind.YouTube -> s
+            MediaKind.File, MediaKind.YouTube, MediaKind.Photo -> s
         }
     }
 }

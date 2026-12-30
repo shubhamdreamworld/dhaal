@@ -26,6 +26,22 @@ class MediaTypesTest {
         assertNull(MediaTypes.kindOf("data:audio/mp3;base64,AAAA", null))
     }
 
+    @Test fun photos() {
+        assertEquals("jpg", MediaTypes.photoExt("https://cdn.example/a.heic?x=1", "image/jpeg"))
+        assertEquals("webp", MediaTypes.photoExt("https://cdn.example/a.jpg", "image/webp; q=1"))
+        assertEquals("jpg", MediaTypes.photoExt("https://pbs.twimg.com/media/Ab?format=jpg", null))
+        assertEquals("png", MediaTypes.photoExt("https://cdn.example/a.PNG", "application/octet-stream"))
+        assertEquals("image/jpeg", MediaTypes.mimeFor("jpg"))
+        assertEquals("Dhaal photo.jpg", MediaTypes.fileName("", "https://cdn.example/", "jpg", photo = true))
+        // An ordinary page's pictures are still not offered as media.
+        assertNull(MediaTypes.kindOf("https://cdn.example/a.jpg", "image/jpeg"))
+    }
+
+    @Test fun socialSites() {
+        for (u in listOf("https://www.instagram.com/p/x/", "https://m.facebook.com/", "https://x.com/a", "https://in.pinterest.com/pin/1/", "https://www.threads.com/@a")) assertTrue(u, MediaTypes.isSocial(u))
+        for (u in listOf("https://netflix.com/", "https://notinstagram.com/", "https://example.com/?u=instagram.com", "", "about:blank")) assertFalse(u, MediaTypes.isSocial(u))
+    }
+
     @Test fun audioOrVideo() {
         assertTrue(MediaTypes.isAudio("https://x.example/a", "audio/ogg"))
         assertTrue(MediaTypes.isAudio("https://x.example/a.m4a", null))

@@ -10,6 +10,7 @@ class StoreFolderTest {
         assertEquals("Movies/Dhaal", StoreTarget.folderName("video/webm"))
         assertEquals("Music/Dhaal", StoreTarget.folderName("audio/mp4"))
         assertEquals("Music/Dhaal", StoreTarget.folderName("audio/webm"))
+        assertEquals("Pictures/Dhaal", StoreTarget.folderName("image/jpeg"))
         assertEquals("Downloads/Dhaal", StoreTarget.folderName("application/pdf"))
         assertEquals("Downloads/Dhaal", StoreTarget.folderName(null))
         assertEquals("Downloads/Dhaal", StoreTarget.folderName(""))
