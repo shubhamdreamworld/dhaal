@@ -1,10 +1,9 @@
 package app.dhaal.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,11 +14,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,22 +29,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,15 +50,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dhaal.browser.Vpn
@@ -74,14 +71,13 @@ import app.dhaal.data.HistoryEntity
 data class ContinueReading(val title: String, val url: String, val note: String = "", val progress: Float? = null)
 
 /**
- * The default new-tab page: calm and clean like Brave's, futuristic through light and motion
- * rather than decoration. One accent colour, one soft glow. Top to bottom: privacy and Tor
- * status, search, an AI prompt box, continue reading, then your sites.
+ * The new-tab page: a few big tiles, each with its name and what it does, so the first screen
+ * needs no learning (owner's choice, "Big tiles", 30 Dec 2026). Searching is the bar's address,
+ * right under the thumb, so there is no second search box here.
  */
 @Composable
-fun NovaHome(
+fun TilesHome(
     topSites: List<HistoryEntity>,
-    onSearch: () -> Unit,
     onOpen: (String) -> Unit,
     blocked: Long,
     vpn: Vpn?,
@@ -89,50 +85,44 @@ fun NovaHome(
     onRemoveSite: (String) -> Unit,
     onClearSites: () -> Unit,
     onAi: () -> Unit,
-    onAsk: (String) -> Unit = {},
+    onDownloads: () -> Unit,
+    onPrivate: () -> Unit,
+    onLibrary: () -> Unit,
     continueReading: ContinueReading? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var removeAsk by remember { mutableStateOf<String?>(null) }
     RemoveSiteDialog(removeAsk, onDismiss = { removeAsk = null }) { onRemoveSite(it); removeAsk = null }
 
-    Box(Modifier.fillMaxSize().background(scheme.background)) {
-        Glow()
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 20.dp)) {
-            // Brand + Tor status.
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(Nova.Accent, Nova.AccentSoft))), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Shield, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Text("Dhaal", style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
-                Spacer(Modifier.weight(1f))
-                if (vpn != null) TorPill(vpn, onVpn)
-            }
-
-            Spacer(Modifier.height(44.dp))
-            Text("Browse privately.\nAsk anything.", style = MaterialTheme.typography.headlineLarge, color = scheme.onSurface)
-            Spacer(Modifier.height(20.dp))
-            SearchBarHero(onSearch, onAi)
-            Spacer(Modifier.height(12.dp))
-            AiPromptBox(onAsk)
-
-            Spacer(Modifier.height(18.dp))
-            PrivacyCard(blocked, vpn)
-
+    Column(
+        Modifier.fillMaxSize().background(scheme.background).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
+            Text("What do you\nwant to do?", style = MaterialTheme.typography.headlineLarge, color = scheme.onSurface, modifier = Modifier.weight(1f).semantics { heading() })
+            if (vpn != null) TorPill(vpn, onVpn)
+        }
+        val tall = topSites.isEmpty() // no sites yet: the tiles take the room
+        ProtectionTile(blocked, vpn?.status == VpnStatus.On)
+        TileRow(tall) {
             if (continueReading != null) {
-                Spacer(Modifier.height(12.dp))
-                ContinueCard(continueReading) { onOpen(continueReading.url) }
+                Tile(Icons.AutoMirrored.Rounded.MenuBook, "Keep reading", continueReading.title, Modifier.weight(1f), continueReading.progress) { onOpen(continueReading.url) }
+            } else {
+                Tile(Icons.AutoMirrored.Rounded.MenuBook, "Library", "Books, saved pages", Modifier.weight(1f), onClick = onLibrary)
             }
-
-            if (topSites.isNotEmpty()) {
-                Spacer(Modifier.height(26.dp))
+            Tile(Icons.Rounded.Download, "Downloads", "Videos, photos, music", Modifier.weight(1f), onClick = onDownloads)
+        }
+        TileRow(tall) {
+            Tile(Icons.Rounded.AutoAwesome, "Ask Dhaal AI", "Works on your phone", Modifier.weight(1f), onClick = onAi)
+            Tile(Icons.Rounded.Masks, "Private tab", "Leaves no history", Modifier.weight(1f), onClick = onPrivate)
+        }
+        if (topSites.isNotEmpty()) {
+            Column(Modifier.padding(horizontal = 4.dp)) {
                 SitesHeader("Your sites", onClearSites) {
-                    Text(it, style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant)
+                    Text(it, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
                 }
-                Spacer(Modifier.height(8.dp))
                 topSites.distinctBy { baseDomain(hostOf(it.url)) }.take(8).chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp)) {
                         row.forEach { s ->
                             Shortcut(hostOf(s.url), Modifier.weight(1f), onLongClick = { removeAsk = baseDomain(hostOf(s.url)) }) { onOpen(s.url) }
                         }
@@ -140,43 +130,91 @@ fun NovaHome(
                     }
                 }
             }
-            Spacer(Modifier.height(32.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** Two tiles side by side, both as tall as the taller one (long titles, large system text). */
+@Composable
+private fun TileRow(tall: Boolean, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+    Row(Modifier.fillMaxWidth().heightIn(min = if (tall) 156.dp else 0.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
+
+/** The press every tile shares: it gives a little under the finger. */
+@Composable
+private fun Modifier.pressable(label: String?, onClick: () -> Unit): Modifier {
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) 0.96f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "tile")
+    return this.scale(s).clip(RoundedCornerShape(28.dp)).clickable(press, ripple(), onClickLabel = label, role = Role.Button, onClick = onClick)
+}
+
+/**
+ * Protection at a glance. A tap says how it works; it is not an off switch: the biggest tile on
+ * the screen would be switched off by accident. Shields are turned off per site, under the address.
+ */
+@Composable
+private fun ProtectionTile(blocked: Long, vpnOn: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().pressable(if (open) "Hide details" else "How it works") { open = !open }
+            .background(scheme.primary).padding(horizontal = 20.dp, vertical = 22.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Shield, null, tint = scheme.onPrimary, modifier = Modifier.size(64.dp))
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text("You are protected", style = MaterialTheme.typography.headlineSmall, color = scheme.onPrimary)
+                Text(
+                    if (blocked > 0) "%,d".format(blocked) + " ads and trackers blocked" else "Ads and trackers are blocked",
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = scheme.onPrimary,
+                )
+            }
+        }
+        AnimatedVisibility(open) {
+            Text(
+                (if (vpnOn) "The private VPN also hides where you are. " else "") +
+                    "This is on for every site. If a page looks broken, open it, tap its address and turn protection off for that site only.",
+                style = MaterialTheme.typography.bodyLarge, color = scheme.onPrimary, modifier = Modifier.padding(top = 14.dp),
+            )
         }
     }
 }
 
-/**
- * One soft accent glow behind the search bar. It brightens once as the page opens, then stays
- * still: the endless "breathing" redrew the new-tab page every frame while it was on screen.
- */
 @Composable
-private fun Glow() {
-    val glow = remember { androidx.compose.animation.core.Animatable(0.12f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { glow.animateTo(0.24f, tween(1_600)) }
-    Canvas(Modifier.fillMaxWidth().height(520.dp)) {
-        val a = glow.value
-        val c = Offset(size.width * 0.7f, size.height * 0.38f)
-        drawCircle(Brush.radialGradient(listOf(Nova.Accent.copy(alpha = a), Color.Transparent), c, size.width * 0.75f), size.width * 0.75f, c)
-        val c2 = Offset(size.width * 0.1f, size.height * 0.15f)
-        drawCircle(Brush.radialGradient(listOf(Color(0xFF6FD3FF).copy(alpha = a * 0.45f), Color.Transparent), c2, size.width * 0.5f), size.width * 0.5f, c2)
+private fun Tile(icon: ImageVector, title: String, note: String, modifier: Modifier, progress: Float? = null, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier.fillMaxHeight().heightIn(min = 116.dp).pressable(null, onClick).background(scheme.surfaceContainerHigh).padding(18.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Icon(icon, null, tint = scheme.primary, modifier = Modifier.size(30.dp))
+        Column(Modifier.padding(top = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (progress != null) Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(scheme.surfaceContainerHighest)) {
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).background(scheme.primary))
+            }
+        }
     }
 }
 
-/** Tor at a glance: off (grey), connecting with progress (amber), on with the exit country (green). */
+/** The VPN (Tor) at a glance: off (grey), connecting with progress (amber), on with the exit country (green). */
 @Composable
 private fun TorPill(vpn: Vpn, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val (label, color) = when (vpn.status) {
-        VpnStatus.On -> "Tor on · ${vpn.countryInfo.flag}" to Nova.Green
-        VpnStatus.Connecting -> "Tor ${vpn.progress}%" to Color(0xFFFFC857)
-        VpnStatus.Error -> "Tor error" to scheme.error
-        VpnStatus.Off -> "Tor off" to scheme.onSurfaceVariant
+        VpnStatus.On -> "VPN on · ${vpn.countryInfo.flag}" to Nova.Green
+        VpnStatus.Connecting -> "VPN ${vpn.progress}%" to Color(0xFFFFC857)
+        VpnStatus.Error -> "VPN error" to scheme.error
+        VpnStatus.Off -> "VPN off" to scheme.onSurfaceVariant
     }
     Row(
         Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(scheme.surfaceContainerHigh)
             .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick).padding(horizontal = 12.dp)
-            .semantics { contentDescription = "$label. Open VPN" },
+            .semantics { contentDescription = "$label. Open" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
@@ -184,136 +222,6 @@ private fun TorPill(vpn: Vpn, onClick: () -> Unit) {
         Icon(Icons.Rounded.VpnLock, null, tint = color, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
-    }
-}
-
-@Composable
-private fun SearchBarHero(onSearch: () -> Unit, onAi: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.98f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "press")
-    Row(
-        Modifier.scale(scale).fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp))
-            .background(scheme.surfaceContainerHigh)
-            .border(1.dp, Brush.horizontalGradient(listOf(Nova.Accent.copy(alpha = 0.6f), Color.White.copy(alpha = 0.06f))), RoundedCornerShape(30.dp))
-            .clickable(interactionSource = press, indication = null, onClick = onSearch)
-            .padding(start = 20.dp, end = 6.dp)
-            .semantics { contentDescription = "Search or type address" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Search, null, tint = scheme.onSurfaceVariant)
-        Spacer(Modifier.width(12.dp))
-        Text("Search or type address", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Box(
-            Modifier.size(48.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Nova.Accent, Color(0xFF6FD3FF)))).clickable(onClick = onAi)
-                .semantics { contentDescription = "Open Dhaal AI" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White) }
-    }
-}
-
-/** Type a question and the AI sheet opens with the answer streaming. */
-@Composable
-private fun AiPromptBox(onAsk: (String) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    var q by remember { mutableStateOf("") }
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    fun send() { val t = q.trim(); if (t.isNotEmpty()) { q = ""; keyboard?.hide(); focusManager.clearFocus(); onAsk(t) } }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(Nova.Accent.copy(alpha = 0.14f), scheme.surfaceContainer)))
-            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(24.dp))
-            .padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.AutoAwesome, null, tint = Nova.AccentSoft, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Dhaal AI", style = MaterialTheme.typography.labelLarge, color = Nova.AccentSoft)
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Rounded.Lock, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("on your phone", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                if (q.isEmpty()) Text("Ask anything…", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
-                BasicTextField(
-                    // Enter sends (a hardware or IME newline never ends up in the question).
-                    q, { v -> if (v.endsWith('\n')) { q = v.trim(); send() } else q = v },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
-                    cursorBrush = SolidColor(Nova.Accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { send() }),
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Ask Dhaal AI anything" },
-                )
-            }
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(if (q.isBlank()) Color.Transparent else Nova.Accent).clickable { send() },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.AutoMirrored.Rounded.Send, "Ask", tint = if (q.isBlank()) scheme.onSurfaceVariant else Color.White) }
-        }
-    }
-}
-
-/** What Dhaal is doing for you, in plain words. */
-@Composable
-private fun PrivacyCard(blocked: Long, vpn: Vpn?) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(scheme.surfaceContainer)
-            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(24.dp)).padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Nova.Accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Shield, null, tint = Nova.AccentSoft)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (blocked > 0) "%,d".format(blocked) + " trackers and ads blocked" else "Shields up",
-                style = MaterialTheme.typography.titleMedium, color = scheme.onSurface,
-            )
-            Text(
-                when (vpn?.status) {
-                    VpnStatus.On -> "Tor hides your IP · nothing leaves your phone"
-                    else -> "No telemetry · AI runs on your phone"
-                },
-                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ContinueCard(item: ContinueReading, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(scheme.surfaceContainer)
-            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp)
-            .semantics { contentDescription = "Continue reading ${item.title}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val (a, b) = tileColors(hostOf(item.url))
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
-            Icon(Icons.AutoMirrored.Rounded.MenuBook, null, tint = Color.White, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Continue reading", style = MaterialTheme.typography.labelMedium, color = Nova.AccentSoft)
-            Text(item.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.note.ifEmpty { hostOf(item.url) }, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            item.progress?.let { p ->
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(scheme.surfaceContainerHighest)) {
-                    Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).height(4.dp).background(Nova.Accent))
-                }
-            }
-        }
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = scheme.onSurfaceVariant)
     }
 }
 

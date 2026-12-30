@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.dhaal.BuildConfig
 import app.dhaal.DhaalApp
 import app.dhaal.data.BookmarkEntity
 import app.dhaal.data.BrowserDb
@@ -294,7 +295,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         // The core extension saw media on a page: the toolbar shows the download badge.
         CoreLink.on("media+") { m ->
             val url = m.optString("url").substringBefore('#')
-            tabs.firstOrNull { it.url.substringBefore('#') == url }?.mediaFound = m.optInt("count")
+            // The tab on screen first: the same page may also be open in another.
+            (selected?.takeIf { it.url.substringBefore('#') == url } ?: tabs.firstOrNull { it.url.substringBefore('#') == url })?.mediaFound = m.optInt("count")
+        }
+        // Whether the page is an article (page.js): the toolbar's button says Read there.
+        CoreLink.on("article") { m ->
+            val url = m.optString("url").substringBefore('#')
+            if (BuildConfig.DEBUG) android.util.Log.d("Dhaal", "article=${m.optBoolean("yes")} $url; tabs showing it: ${tabs.count { it.url.substringBefore('#') == url }}")
+            // Every tab showing it: the same page open twice is the same article.
+            tabs.filter { it.url.substringBefore('#') == url }.forEach { it.article = m.optBoolean("yes") }
         }
         // The full-screen video's real shape (media.js), so a tall one stays upright (owner,
         // 29 Oct 2026: "portrait video is unable to play in portrait mode, they went to landscape").
@@ -518,6 +527,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 tab.pageStarts++
                 tab.progress = 0.05f
                 tab.mediaFound = 0
+                tab.article = false
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {

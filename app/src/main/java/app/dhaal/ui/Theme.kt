@@ -15,8 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.dhaal.data.ThemeMode
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 
 /** Brand: deep teal + shield gold (from the icon). */
 private val Teal = Color(0xFF0E7C66)
@@ -89,9 +87,6 @@ private val NovaScheme = darkColorScheme(
     outline = Color(0xFF3A4152), outlineVariant = Color(0xFF242A36), error = Color(0xFFFF6B7A),
 )
 
-/** True while the Nova look is on, so screens can use its layout. */
-val LocalNova = staticCompositionLocalOf { false }
-
 @Composable
 fun DhaalTheme(mode: ThemeMode, private: Boolean, amoled: Boolean = false, content: @Composable () -> Unit) {
     val dark = when (mode) {
@@ -109,7 +104,5 @@ fun DhaalTheme(mode: ThemeMode, private: Boolean, amoled: Boolean = false, conte
         else -> LightBrand
     }
     val scheme = if (amoled && dark && !private) base.amoled() else base
-    CompositionLocalProvider(LocalNova provides (future && !private)) {
-        MaterialTheme(colorScheme = scheme, typography = DhaalType, content = content)
-    }
+    MaterialTheme(colorScheme = scheme, typography = DhaalType, content = content)
 }

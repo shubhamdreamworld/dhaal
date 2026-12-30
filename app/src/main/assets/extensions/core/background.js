@@ -167,8 +167,30 @@ try {
   browser.webRequest.onResponseStarted.addListener(onMediaResponse,
     { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other"] }, ["responseHeaders"]);
 } catch (e) {}
-browser.tabs.onUpdated.addListener((tabId, info) => { if (info.status === "loading") found.delete(tabId); });
-browser.tabs.onRemoved.addListener(tabId => found.delete(tabId));
+browser.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === "loading") { found.delete(tabId); articles.delete(tabId); }
+  // A site moved to another page by itself: look again (page.js; a new page says it unasked).
+  if (info.url) browser.tabs.sendMessage(tabId, { type: "article?" }, { frameId: 0 }).catch(() => {});
+});
+browser.tabs.onRemoved.addListener(tabId => { found.delete(tabId); articles.delete(tabId); });
+
+// A pause for a content script (page.js), whose own timers wait for the page to finish loading.
+browser.runtime.onMessage.addListener(m =>
+  m && m.type === "wait" ? new Promise(r => setTimeout(r, Math.min(Number(m.ms) || 0, 5000))) : undefined);
+
+// Is the page an article? page.js says so by itself; here it is passed to the app, and kept for
+// when the app starts listening (a link from another app can be ahead of it).
+const articles = new Map(); // tabId -> {url, yes}
+function tellArticle(a) {
+  try { if (nativePort) nativePort.postMessage({ type: "article", url: a.url, yes: a.yes }); } catch (e) {}
+}
+browser.runtime.onMessage.addListener((m, sender) => {
+  if (!m || m.type !== "article" || !sender.tab) return undefined;
+  const a = { url: String(m.url || ""), yes: !!m.yes };
+  articles.set(sender.tab.id, a);
+  tellArticle(a);
+  return undefined;
+});
 
 let noTabs = ""; // the sites of the tabs there were, when none was the one asked for (for the log)
 /** What the page has to save: the responses seen, plus its own media elements and links. */
@@ -191,6 +213,7 @@ function connect() {
   let port;
   try { port = browser.runtime.connectNative("dhaal"); } catch (e) { setTimeout(connect, 1000); return; }
   nativePort = port;
+  articles.forEach(tellArticle);
   port.onMessage.addListener(m => {
     if (m.type === "proxy") { mode = m.proxy; browser.storage.local.set({ mode }); webrtc(); }
     if (m.type === "read") {

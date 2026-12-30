@@ -25,14 +25,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
@@ -54,19 +51,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dhaal.browser.Vpn
 import app.dhaal.browser.VpnStatus
 import app.dhaal.data.HistoryEntity
-import java.util.Calendar
 
 /**
- * The new-tab page, in the Material 3 Expressive style (bold type, varied shapes, colour
- * containers, springy feedback): Google's 2025 studies found key actions are spotted up to 4×
- * faster this way. Search sits big and central; status tiles show protection at a glance.
+ * The new-tab page: big tiles ([TilesHome]), and for a private tab a quieter page that says
+ * what private means, with search and protection.
  */
 @Composable
 fun NewTabPage(
@@ -80,31 +74,29 @@ fun NewTabPage(
     blocked: Long = 0,
     vpn: Vpn? = null,
     onVpn: () -> Unit = {},
-    statsCard: @Composable () -> Unit = {},
-    onAsk: (String) -> Unit = {},
+    onDownloads: () -> Unit = {},
+    onPrivate: () -> Unit = {},
+    onLibrary: () -> Unit = {},
     continueReading: ContinueReading? = null,
 ) {
-    if (LocalNova.current) {
-        NovaHome(topSites, onSearch, onOpen, blocked, vpn, onVpn, onRemoveSite, onClearSites, onAi, onAsk, continueReading)
+    if (!private) {
+        TilesHome(topSites, onOpen, blocked, vpn, onVpn, onRemoveSite, onClearSites, onAi, onDownloads, onPrivate, onLibrary, continueReading)
         return
     }
     val scheme = MaterialTheme.colorScheme
-    var removeAsk by remember { mutableStateOf<String?>(null) }
-    RemoveSiteDialog(removeAsk, onDismiss = { removeAsk = null }) { onRemoveSite(it); removeAsk = null }
     Box(Modifier.fillMaxSize().background(scheme.surface)) {
-        Aurora(if (private) listOf(Color(0xFF7C4DFF), Color(0xFFB388FF), Color(0xFF311B92)) else listOf(scheme.primary, scheme.tertiary, scheme.secondary))
+        Aurora(listOf(Color(0xFF7C4DFF), Color(0xFFB388FF), Color(0xFF311B92)))
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(36.dp))
             Text(
-                if (private) "Private tab" else greeting(),
+                "Private tab",
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
                 color = scheme.onSurface,
             )
             Text(
-                if (private) "No history, cookies or form data are kept after you close it."
-                else "Ads and trackers blocked. Nothing you do leaves your phone.",
+                "No history, cookies or form data are kept after you close it.",
                 style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(24.dp))
@@ -116,7 +108,7 @@ fun NewTabPage(
                 StatusTile(
                     icon = Icons.Rounded.Shield,
                     value = if (blocked > 0) "%,d".format(blocked) else "On",
-                    label = if (blocked > 0) "blocked" else "Shields",
+                    label = if (blocked > 0) "blocked" else "Protection",
                     container = scheme.primaryContainer, content = scheme.onPrimaryContainer,
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 28.dp),
                     modifier = Modifier.weight(1f),
@@ -124,7 +116,7 @@ fun NewTabPage(
                 if (vpn != null) {
                     val on = vpn.status == VpnStatus.On
                     StatusTile(
-                        icon = if (private) Icons.Rounded.VisibilityOff else Icons.Rounded.VpnLock,
+                        icon = Icons.Rounded.VisibilityOff,
                         value = when {
                             on -> vpn.countryInfo.flag + " On"
                             vpn.status == VpnStatus.Connecting -> "…"
@@ -140,20 +132,6 @@ fun NewTabPage(
                 }
             }
 
-            if (!private && topSites.isNotEmpty()) {
-                Spacer(Modifier.height(24.dp))
-                SitesHeader("Your sites", onClearSites) { Text(it, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface) }
-                Spacer(Modifier.height(10.dp))
-                val sites = topSites.distinctBy { baseDomain(hostOf(it.url)) }.take(8)
-                sites.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        row.forEachIndexed { i, s -> SiteTile(hostOf(s.url), shapeFor(hostOf(s.url)), Modifier.weight(1f), onLongClick = { removeAsk = baseDomain(hostOf(s.url)) }) { onOpen(s.url) } }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            statsCard()
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -214,40 +192,6 @@ private fun StatusTile(
         Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold), color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(label, style = MaterialTheme.typography.labelLarge, color = content.copy(alpha = 0.8f))
     }
-}
-
-@Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun SiteTile(host: String, shape: Shape, modifier: Modifier, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
-    val (a, b) = tileColors(host)
-    val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.9f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "tile")
-    Column(modifier.combinedClickable(interactionSource = press, indication = null, onLongClick = onLongClick, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.scale(scale).size(60.dp).clip(shape).background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
-            Text(siteName(host).firstOrNull()?.uppercase() ?: "?", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            siteName(host).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/** Expressive shape set: each site always gets the same one. */
-private fun shapeFor(seed: String): Shape = when ((seed.hashCode() and 0x7fffffff) % 4) {
-    0 -> CircleShape
-    1 -> RoundedCornerShape(18.dp)
-    2 -> RoundedCornerShape(topStart = 30.dp, topEnd = 10.dp, bottomStart = 10.dp, bottomEnd = 30.dp)
-    else -> CutCornerShape(14.dp)
-}
-
-private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-    in 5..11 -> "Good morning"
-    in 12..16 -> "Good afternoon"
-    in 17..21 -> "Good evening"
-    else -> "Hello, night owl"
 }
 
 /** Section title with a "Clear" action that asks before wiping the recent sites. */

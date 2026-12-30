@@ -42,8 +42,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.dhaal.browser.SmartAction
 import app.dhaal.browser.BrowserViewModel
-import kotlinx.coroutines.launch
 import app.dhaal.browser.PendingPrompt
 import app.dhaal.data.BarPosition
 import org.mozilla.geckoview.GeckoView
@@ -64,8 +64,6 @@ fun BrowserScreen(
     onExit: () -> Unit,
     onPip: () -> Unit = {},
     inPip: Boolean = false,
-    shields: @Composable (app.dhaal.browser.Tab) -> Unit = {},
-    extraToolbarActions: @Composable () -> Unit = {},
     /** More "/" actions for the command bar (a hook for other features, e.g. the reader). */
     extraCommands: List<ExtraCommand> = emptyList(),
     /** "Continue reading" on the new-tab page (a hook, e.g. for the reader); null = from history. */
@@ -75,6 +73,7 @@ fun BrowserScreen(
     val tab = vm.selected
     var overlay by remember { mutableStateOf(if (prefs.onboarded) Overlay.None else Overlay.None) }
     var menu by remember { mutableStateOf(false) }
+    var tools by remember { mutableStateOf(false) }
     var siteInfo by remember { mutableStateOf(false) }
     var shieldsSheet by remember { mutableStateOf(false) }
     var vpnSheet by remember { mutableStateOf(false) }
@@ -292,7 +291,9 @@ fun BrowserScreen(
                         blocked = if (prefs.showStats) vm.shields.totalBlocked else 0,
                         vpn = vm.vpn,
                         onVpn = { vpnSheet = true },
-                        onAsk = { q -> openAi(question = q) },
+                        onDownloads = { overlay = Overlay.Downloads },
+                        onPrivate = { vm.newTab(private = true) },
+                        onLibrary = { app.dhaal.reader.ReaderEntry.openLibrary(context) },
                         // The book you are reading comes first, then the last unfinished web page.
                         continueReading = if (tab.private) null else continueReading ?: readingBook?.let { b ->
                             ContinueReading(b.title, app.dhaal.reader.ReaderEntry.BOOK_SCHEME + b.id, "Continue your book · " + (b.fraction * 100).toInt() + "% read", b.fraction.toFloat())
@@ -358,21 +359,20 @@ fun BrowserScreen(
                         Toolbar(
                             tab = tab,
                             tabCount = vm.tabs.count { it.private == tab.private },
-                            onAddress = { overlay = Overlay.Search },
-                            onSiteInfo = { siteInfo = true },
+                            onAddress = { if (tab.isNewTab) overlay = Overlay.Search else tools = true },
                             onBack = { if (!vm.back()) onExit() },
-                            onForward = vm::forward,
-                            onHome = { tab.url = app.dhaal.browser.NEW_TAB; tab.title = "" },
                             onTabs = { captureThumbnail(); overlay = Overlay.Tabs },
-                            onMenu = { menu = true },
-                            onReloadOrStop = { if (tab.loading) vm.stop() else vm.reload() },
-                            onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
-                            onAi = { openAi() },
-                            extraActions = extraToolbarActions,
-                            shields = {
-                                DownloadBadge(tab) { vm.saveMediaAsk = app.dhaal.download.SaveMediaAsk() }
-                                VpnButton(vm.vpn) { vpnSheet = true }; ShieldButton(tab, tab.shieldsOn) { shieldsSheet = true }
+                            onSmart = { action ->
+                                when (action) {
+                                    SmartAction.Tools -> menu = true
+                                    SmartAction.Save -> vm.saveMediaAsk = app.dhaal.download.SaveMediaAsk()
+                                    SmartAction.Read -> app.dhaal.reader.ReaderEntry.readerView(context, scope, tab.url, tab.title, tab.private)
+                                    SmartAction.Ask -> openAi()
+                                }
                             },
+                            onSwipeTab = { captureThumbnail(); vm.switchBy(it) },
+                            // Off is the usual state and says nothing; on, connecting or failed must be seen.
+                            status = { if (vm.vpn.status != app.dhaal.browser.VpnStatus.Off) VpnButton(vm.vpn) { vpnSheet = true } },
                             bottom = bottomBar,
                             onPasteAndGo = { vm.load(it) },
                             onShare = { onShare(tab.url) },
@@ -414,6 +414,29 @@ fun BrowserScreen(
         Overlay.None -> Unit
     }
 
+    if (tools) ToolsSheet(
+        tab, bookmarked = tab.url in bookmarked, vpn = vm.vpn.status,
+        onShields = { on -> vm.shields.setTrackingProtection(tab, on); tab.shieldsOn = on },
+        onShieldsDetails = { tools = false; shieldsSheet = true },
+        onSiteInfo = { tools = false; siteInfo = true },
+        onSearch = { tools = false; overlay = Overlay.Search },
+        onHome = { tools = false; tab.url = app.dhaal.browser.NEW_TAB; tab.title = "" },
+        onReloadOrStop = { tools = false; if (tab.loading) vm.stop() else vm.reload() },
+        onTool = { tool ->
+            tools = false
+            when (tool) {
+                Tool.Ask -> openAi()
+                Tool.Share -> onShare(tab.url)
+                Tool.Bookmark -> vm.toggleBookmark()
+                Tool.Find -> vm.find("")
+                Tool.Private -> vm.newTab(private = true)
+                Tool.Vpn -> vpnSheet = true
+                Tool.Downloads -> overlay = Overlay.Downloads
+                Tool.All -> menu = true
+            }
+        },
+        onDismiss = { tools = false },
+    )
     if (menu) MenuSheet(tab, tab.url in bookmarked, onDismiss = { menu = false }) { action ->
         menu = false
         when (action) {
@@ -430,6 +453,7 @@ fun BrowserScreen(
             MenuAction.Bookmark -> vm.toggleBookmark()
             MenuAction.Share -> onShare(tab.url)
             MenuAction.UseAsApp -> { tab.appMode = true; appChrome.reveal(withHint = true) }
+            MenuAction.SiteInfo -> siteInfo = true
             MenuAction.Settings -> overlay = Overlay.Settings
             // Reader (app.dhaal.reader)
             MenuAction.ReaderView -> app.dhaal.reader.ReaderEntry.readerView(context, scope, tab.url, tab.title, tab.private)

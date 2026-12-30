@@ -30,8 +30,8 @@ android {
         applicationId = "app.dhaal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.2.4"
+        versionCode = 7
+        versionName = "0.3.0"
     }
 
     // GeckoView ships native code for every CPU (~90 MB each): one APK per CPU for releases,

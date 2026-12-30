@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 (versionCode 7) — 31 December 2026
+
+### New design (owner's choice, 30 Dec 2026: "One bar" with the "Big tiles" home)
+- **The toolbar is one row** (it was two, about 12% of the screen; now about 7%): Back, the address,
+  one coloured button, Tabs. The button follows the page and always says what it does: **Read** on an
+  article, **Save** where there is a video, song or photo, **Ask** elsewhere, **Tools** on the new-tab
+  page (`browser/SmartAction.kt`; `page.js` tells an article by its paragraphs, on the phone).
+- **Tools under the address**: protection for this site with its switch, eight named tools, then the
+  address where the bar's was, so tapping the same spot twice starts typing.
+- **Home is big tiles**: protection, keep reading (or the library), downloads, Dhaal AI, private tab, and
+  your sites. The protection tile explains itself; it is not an off switch.
+- The bar, tools and home say "Protection" and "VPN" (they were "Shields" and "Tor").
+- The tab counter stays readable with very large system text.
+
 ## 0.2.4 (versionCode 6) — 30 December 2026
 
 ### Save video / audio / photo — Instagram and other social sites

@@ -1,4 +1,4 @@
-# Dhaal Browser (0.2.4)
+# Dhaal Browser (0.3.0)
 
 Android privacy browser on GeckoView (the Firefox engine) with uBlock Origin built in, one-tap
 Tor, on-device AI, video tools, background play, a reader and a library.

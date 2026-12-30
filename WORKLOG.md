@@ -3,6 +3,21 @@
 Last updated: 2026-11-26 night (see "26 Nov 2026 — 0.2.2 and 0.2.3" just below). Before that: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so another agent or Claude account can continue.
 Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
 
+## 31 Dec 2026 — 0.3.0: new design, new signing key
+
+- **The final key is now `1989de64…`** (`keystore/dhaal-release.jks` in E:\meeraventures\apps\dhaal; the owner chose it on
+  31 Dec 2026, knowing 0.2.3 has to be uninstalled first). Every later version must use it. The `72a72c…` key on
+  the other PC is retired: don't publish from there without copying this key over.
+- Publish with `tools\release.ps1 -Publish`: it builds, tests, refuses the wrong key, and replaces the files of the
+  GitHub release `dhaal`, where the website's Download button points. Its notes come from `tools/release-notes.md`.
+- Tested on an emulator (Android 15, `Dhaal_Test_API_35`), debug and release builds: the changing button, tools,
+  protection switch, Reader view, saving from Instagram, large text. The Android 17 image crashes by itself
+  whenever an app opens a second screen; don't use it. Not tested on a real phone.
+- The engine holds back a page's timers while the page loads: content scripts wait through background.js
+  (`{type:"wait"}`), and nothing should depend on "the page has finished".
+- The PDF reader and tools are on the branch `feat/pdf-reader`, not finished.
+- The live website is newer than E:\meeraventures\site: don't deploy from there before bringing it up to date.
+
 ## 30 Dec 2026 — 0.2.4: saving from Instagram and other social sites (clone at E:\meeraventures\apps\dhaal)
 
 - What changed is in CHANGELOG 0.2.4. Checked on an emulator (Android 17, x86_64), not logged in, by saving real

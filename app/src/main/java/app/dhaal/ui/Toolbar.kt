@@ -15,9 +15,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,22 +34,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Masks
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -76,18 +72,24 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dhaal.browser.SmartAction
 import app.dhaal.browser.Tab
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * The floating toolbar: one rounded card that hovers over the page (M3 Expressive's floating
- * toolbar), with the address pill on top and the actions under it.
+ * The floating toolbar: one row that hovers over the page — Back, the address, one coloured
+ * button that fits the page ([SmartAction]), Tabs. Everything else is one tap away under the
+ * address ([ToolsSheet]). It was two rows until 0.3.0 and took about 12% of the screen.
  *
  * Address pill gestures (each with a haptic tick): swipe sideways to change tab (the pill
  * follows the finger and springs back), swipe up for the tab grid, long-press for a quick
@@ -99,17 +101,12 @@ fun Toolbar(
     tab: Tab,
     tabCount: Int,
     onAddress: () -> Unit,
-    onSiteInfo: () -> Unit,
     onBack: () -> Unit,
-    onForward: () -> Unit,
-    onHome: () -> Unit,
     onTabs: () -> Unit,
-    onMenu: () -> Unit,
-    onReloadOrStop: () -> Unit,
+    onSmart: (SmartAction) -> Unit,
     onSwipeTab: (Int) -> Unit,
-    onAi: () -> Unit = {},
-    extraActions: @Composable () -> Unit = {},
-    shields: @Composable () -> Unit = {},
+    /** Shown in the address while it matters (the VPN connecting or on). */
+    status: @Composable () -> Unit = {},
     bottom: Boolean = true,
     onPasteAndGo: (String) -> Unit = {},
     onShare: () -> Unit = {},
@@ -120,7 +117,7 @@ fun Toolbar(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(32.dp)
     // The bar's height never changes (the dynamic toolbar tells Gecko this height once).
     Box(
         Modifier.fillMaxWidth()
@@ -139,7 +136,8 @@ fun Toolbar(
             ),
         ) {
             Box(Modifier.background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.045f), Color.Transparent)))) {
-                Column(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 2.dp)) {
+                Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
                     // ---- address pill ----
                     val swipe = remember(tab.id) { Animatable(0f) }
                     var dragX by remember { mutableFloatStateOf(0f) }
@@ -147,7 +145,7 @@ fun Toolbar(
                     var ticked by remember { mutableStateOf(false) }
                     var quickMenu by remember { mutableStateOf(false) }
                     val limit = with(density) { 72.dp.toPx() }
-                    Box {
+                    Box(Modifier.weight(1f)) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -181,39 +179,36 @@ fun Toolbar(
                                     }
                                 }
                                 .combinedClickable(
-                                    onClickLabel = "Search or type address",
+                                    onClickLabel = if (tab.isNewTab) "Search or type address" else "Address and tools",
                                     onLongClickLabel = "Quick actions",
                                     onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); quickMenu = true },
                                     onClick = onAddress,
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Site info: a settings-style icon, not a padlock (people read the padlock as "safe").
+                            // Not a padlock (people read it as "this site is safe"): a shield for
+                            // what Dhaal does here, and a loud warning when the page isn't encrypted.
                             val insecure = !tab.isNewTab && tab.url.startsWith("http://")
-                            IconButton(onClick = onSiteInfo, enabled = !tab.isNewTab) {
-                                Icon(
-                                    if (insecure) Icons.Rounded.Warning else if (tab.isNewTab) Icons.Rounded.Search else Icons.Rounded.Tune,
-                                    if (insecure) "Not secure: site information" else "Site information",
-                                    tint = if (insecure) scheme.error else scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            Icon(
+                                if (insecure) Icons.Rounded.Warning else if (tab.isNewTab) Icons.Rounded.Search else Icons.Rounded.Shield,
+                                if (insecure || tab.isNewTab) null else if (tab.shieldsOn) "Protected" else "Protection is off here",
+                                tint = if (insecure) scheme.error else if (!tab.isNewTab && tab.shieldsOn) scheme.primary else scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 14.dp, end = 8.dp).size(18.dp),
+                            )
                             if (insecure) {
                                 Text("Not secure", color = scheme.error, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.width(6.dp))
                             }
                             Text(
-                                if (tab.isNewTab) "Search or ask anything" else tab.displayHost,
+                                if (tab.isNewTab) "Search or ask" else tab.displayHost,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = if (tab.isNewTab) FontWeight.Normal else FontWeight.Medium,
                                 color = if (tab.isNewTab) scheme.onSurfaceVariant else scheme.onSurface,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            shields()
-                            if (!tab.isNewTab) IconButton(onClick = onReloadOrStop) {
-                                Icon(if (tab.loading) Icons.Rounded.Close else Icons.Rounded.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.size(20.dp))
-                            }
+                            status()
+                            Spacer(Modifier.width(10.dp))
                         }
                         // Loading line along the bottom of the pill.
                         if (tab.loading) LinearProgressIndicator(
@@ -236,18 +231,9 @@ fun Toolbar(
                             onShare = onShare, onNewPrivate = onNewPrivate,
                         )
                     }
-                    // ---- actions ----
-                    Row(
-                        Modifier.fillMaxWidth().height(54.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
-                        BarIcon(Icons.Rounded.Home, "New tab page", onHome)
-                        AiOrb(onAi)
-                        BouncyButton("Tabs: $tabCount open", onTabs) { TabCounter(tabCount) }
-                        BarIcon(Icons.Rounded.MoreVert, "Menu", onMenu)
-                    }
+                    Spacer(Modifier.width(6.dp))
+                    SmartButton(SmartAction.of(tab), onSmart)
+                    BouncyButton("Tabs: $tabCount open", onTabs) { TabCounter(tabCount) }
                 }
             }
         }
@@ -283,23 +269,45 @@ private fun BouncyButton(label: String, onClick: () -> Unit, content: @Composabl
     ) { content() }
 }
 
-/** The one accent button: Dhaal AI. */
+/** The one accent button. It pops a little when its job changes, so the change is noticed. */
 @Composable
-private fun AiOrb(onClick: () -> Unit) {
+private fun SmartButton(action: SmartAction, go: (SmartAction) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) 0.88f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "orb")
-    Box(
-        Modifier.size(width = 64.dp, height = 44.dp).scale(s).clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(scheme.primary, scheme.tertiary)))
-            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(color = Color.White)) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
+    val s by animateFloatAsState(if (pressed) 0.92f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "smart")
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(action) { pop.snapTo(0.9f); pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)) }
+    val icon = when (action) {
+        SmartAction.Tools -> Icons.Rounded.Apps
+        SmartAction.Save -> Icons.Rounded.Download
+        SmartAction.Read -> Icons.AutoMirrored.Rounded.MenuBook
+        SmartAction.Ask -> Icons.Rounded.AutoAwesome
+    }
+    val said = when (action) {
+        SmartAction.Tools -> "Tools"
+        SmartAction.Save -> "Save video, audio or photo"
+        SmartAction.Read -> "Reader view"
+        SmartAction.Ask -> "Ask Dhaal AI about this page"
+    }
+    // Very large system text would squeeze the address out: the icon alone then.
+    val words = LocalDensity.current.fontScale < 1.6f
+    Row(
+        Modifier.height(48.dp).scale(s * pop.value).clip(RoundedCornerShape(24.dp)).background(scheme.primary)
+            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(color = scheme.onPrimary), role = Role.Button) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); go(action)
             }
-            .semantics { contentDescription = "Dhaal AI" },
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White) }
+            .padding(start = 12.dp, end = if (words) 16.dp else 12.dp)
+            .clearAndSetSemantics { contentDescription = said; role = Role.Button; onClick { go(action); true } },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = scheme.onPrimary, modifier = Modifier.size(22.dp))
+        if (words) {
+            Spacer(Modifier.width(6.dp))
+            Text(action.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = scheme.onPrimary, maxLines = 1)
+        }
+    }
 }
 
 @Composable
@@ -311,7 +319,9 @@ fun TabCounter(count: Int) {
         Modifier.size(24.dp).scale(bump.value).border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(7.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (count > 99) ":D" else "$count", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        // Sized to its box, not to the system text size: at 1.8× "13" showed as "1".
+        val size = with(LocalDensity.current) { 12.dp.toSp() }
+        Text(if (count > 99) ":D" else "$count", fontSize = size, lineHeight = size, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

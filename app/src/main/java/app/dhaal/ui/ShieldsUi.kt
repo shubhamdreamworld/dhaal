@@ -1,7 +1,6 @@
 package app.dhaal.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,11 +16,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.ShieldMoon
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -31,46 +27,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.dhaal.browser.Shields
 import app.dhaal.browser.Tab
 import org.mozilla.geckoview.GeckoView
-
-/** Shield in the address bar: blocked count as a badge, grey while Shields are off for the site. */
-@Composable
-fun ShieldButton(tab: Tab, on: Boolean, onClick: () -> Unit) {
-    if (tab.isNewTab) return
-    val scheme = MaterialTheme.colorScheme
-    IconButton(onClick = onClick) {
-        Box {
-            Icon(
-                if (on) Icons.Rounded.Shield else Icons.Rounded.ShieldMoon,
-                if (on) "Shields: ${tab.blocked} blocked" else "Shields are off for this site",
-                tint = if (on) scheme.primary else scheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-            if (on && tab.blocked > 0) {
-                Text(
-                    if (tab.blocked > 99) "99+" else "${tab.blocked}",
-                    fontSize = 9.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimary,
-                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp)
-                        .clip(RoundedCornerShape(8.dp)).background(scheme.primary).padding(horizontal = 4.dp),
-                )
-            }
-        }
-    }
-}
 
 /** The Shields panel: the one switch most people need first, details after. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,7 +49,7 @@ fun ShieldsSheet(shields: Shields, tab: Tab, trackingOn: Boolean, onToggle: (Boo
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (trackingOn) "Shields are UP" else "Shields are DOWN", style = MaterialTheme.typography.titleLarge)
+                    Text(if (trackingOn) "Protection is on" else "Protection is off", style = MaterialTheme.typography.titleLarge)
                     Text("for ${tab.displayHost}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
                 Switch(trackingOn, onToggle)
@@ -97,8 +61,8 @@ fun ShieldsSheet(shields: Shields, tab: Tab, trackingOn: Boolean, onToggle: (Boo
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                if (trackingOn) "Ads, trackers, cookie banners and pop-ups are blocked on this site. If the page looks broken, turn Shields down for it."
-                else "Tracking protection is off for this site. Turn it back on above.",
+                if (trackingOn) "Ads, trackers, cookie banners and pop-ups are blocked on this site. If the page looks broken, turn protection off for it."
+                else "Protection is off for this site. Turn it back on above.",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(16.dp))

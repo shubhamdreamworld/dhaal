@@ -1,9 +1,7 @@
 package app.dhaal.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -61,14 +58,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dhaal.browser.BrowserViewModel
 import app.dhaal.browser.Tab
 import app.dhaal.download.Downloads
@@ -82,33 +76,7 @@ import app.dhaal.download.SaveMediaAsk
 import app.dhaal.download.SaveRequest
 import app.dhaal.download.SaveState
 import app.dhaal.download.StoreTarget
-import app.dhaal.download.YtUrl
 import app.dhaal.download.Quality
-
-/**
- * Toolbar badge: this page plays or loaded a video or a song, tap to save it. Only shown when
- * there is something (and not on YouTube while it found nothing, where it could only say no).
- */
-@Composable
-fun DownloadBadge(tab: Tab, onClick: () -> Unit) {
-    if (tab.isNewTab) return
-    val found = tab.mediaFound
-    if (found == 0 && tab.media == null && !YtUrl.isVideoPage(tab.url) && !MediaTypes.isSocial(tab.url)) return
-    val scheme = MaterialTheme.colorScheme
-    IconButton(onClick = onClick) {
-        Box {
-            Icon(Icons.Rounded.Download, "Save video, audio or photo", tint = scheme.primary, modifier = Modifier.size(22.dp))
-            if (found > 0) {
-                Text(
-                    if (found > 9) "9+" else "$found",
-                    fontSize = 9.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimary,
-                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp)
-                        .clip(RoundedCornerShape(8.dp)).background(scheme.primary).padding(horizontal = 4.dp),
-                )
-            }
-        }
-    }
-}
 
 /**
  * "Save video / audio": what the page plays or links to, each with "Video" and "Audio only"
