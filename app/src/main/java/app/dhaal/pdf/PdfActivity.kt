@@ -115,6 +115,8 @@ class PdfActivity : ComponentActivity() {
     var passwordAsk by mutableStateOf<Boolean?>(null)
         private set
     var problem by mutableStateOf<String?>(null)
+    /** What the PDF's form asks: a list to choose from, a date. */
+    val questions = mutableStateListOf<app.dhaal.browser.PendingPrompt>()
     var bars by mutableStateOf(true)
     var found by mutableStateOf<Pair<Int, Int>?>(null)
         private set
@@ -155,6 +157,8 @@ class PdfActivity : ComponentActivity() {
             override fun onCrash(s: GeckoSession) { loadViewer() }
             override fun onKill(s: GeckoSession) { loadViewer() }
         }
+        // A form's lists and dates.
+        session.promptDelegate = app.dhaal.browser.Prompts({ questions += it }, { questions -= it })
         session.open(dhaal.runtime)
         ReaderLink.register(rid) { m -> runOnUiThread { onPage(m) } }
         ReaderLink.install(dhaal.runtime) { runOnUiThread { loadViewer() } }
@@ -708,7 +712,7 @@ class PdfActivity : ComponentActivity() {
         /** Working copies nobody will come back to: a private tab's at once, others after two days. Off the main thread. */
         fun tidy(context: Context) {
             val old = System.currentTimeMillis() - 2 * 86_400_000L
-            for (d in listOf("pdf", "shared")) File(context.cacheDir, d).listFiles()?.forEach { if (it.name.startsWith(PRIVATE_DIR) || it.lastModified() < old) it.deleteRecursively() }
+            for (d in listOf("pdf", "shared", "uploads")) File(context.cacheDir, d).listFiles()?.forEach { if (it.name.startsWith(PRIVATE_DIR) || it.lastModified() < old) it.deleteRecursively() }
         }
 
         /** The PDF tools with nothing open: open one, join some, or make one from photos. */

@@ -21,7 +21,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.dhaal.DhaalApp
 import app.dhaal.ui.AiSetup
+import app.dhaal.ui.DhaalSheet
 import app.dhaal.ui.DhaalTheme
 import kotlinx.coroutines.launch
 
@@ -69,7 +69,7 @@ class ProcessTextActivity : ComponentActivity() {
                         working = false
                     }
                 }
-                ModalBottomSheet(onDismissRequest = { finish() }) {
+                DhaalSheet(onDismissRequest = { finish() }) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
                         Text("Dhaal AI", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("“${text.take(140)}${if (text.length > 140) "…" else ""}”", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

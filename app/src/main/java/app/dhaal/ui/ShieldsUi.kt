@@ -20,12 +20,10 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +37,7 @@ import app.dhaal.browser.Tab
 @Composable
 fun ShieldsSheet(shields: Shields, tab: Tab, trackingOn: Boolean, onToggle: (Boolean) -> Unit, onAdvanced: () -> Unit, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    DhaalSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(CircleShape).background(if (trackingOn) scheme.primaryContainer else scheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
@@ -88,8 +86,7 @@ private fun Stat(value: String, label: String, modifier: Modifier) {
 @Composable
 fun UboPopupSheet(shields: Shields) {
     val session = shields.popup ?: return
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = { shields.closePopup() }, sheetState = state) {
+    DhaalSheet(onDismissRequest = { shields.closePopup() }) {
         GeckoPage(session, Modifier.fillMaxWidth().height(560.dp).navigationBarsPadding())
     }
 }

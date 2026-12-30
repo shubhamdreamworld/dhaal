@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What Dhaal hands to other apps when you tap Share on a PDF: copies in the cache, nothing else. -->
+<!-- What Dhaal hands to other apps: a PDF you share, and the empty file the camera app puts a
+     photo for a website in. Copies in the cache, nothing else. -->
 <paths>
     <cache-path name="shared" path="shared/" />
+    <cache-path name="uploads" path="uploads/" />
 </paths>

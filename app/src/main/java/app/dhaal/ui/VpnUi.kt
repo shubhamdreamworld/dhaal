@@ -33,7 +33,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,7 +87,7 @@ fun VpnSheet(vpn: Vpn, onCheckIp: (String) -> Unit, onMessage: (String) -> Unit,
         1f, 1.08f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "scale",
     ) else null
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    DhaalSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,

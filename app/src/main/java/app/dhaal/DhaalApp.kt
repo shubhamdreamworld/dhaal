@@ -60,6 +60,6 @@ class DhaalApp : Application() {
             .consoleOutput(BuildConfig.DEBUG)
             .remoteDebuggingEnabled(false)
             .build()
-        GeckoRuntime.create(this, settings)
+        GeckoRuntime.create(this, settings).also { it.webNotificationDelegate = app.dhaal.browser.SiteNotifications(this) }
     }
 }

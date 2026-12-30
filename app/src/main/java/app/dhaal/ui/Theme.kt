@@ -35,7 +35,7 @@ private val LightBrand = lightColorScheme(
 /** Private tabs: a dark violet look so it's always obvious you're private. */
 private val PrivateScheme = darkColorScheme(
     primary = Color(0xFFD0BCFF), onPrimary = Color(0xFF381E72), primaryContainer = Color(0xFF4F378B), onPrimaryContainer = Color(0xFFEADDFF),
-    secondary = Color(0xFFCCC2DC), background = Color(0xFF1B1430), surface = Color(0xFF1B1430),
+    secondary = Color(0xFFCCC2DC), tertiaryContainer = Color(0xFF4F378B), onTertiaryContainer = Color(0xFFEADDFF), background = Color(0xFF1B1430), surface = Color(0xFF1B1430),
     surfaceContainerLow = Color(0xFF211839), surfaceContainer = Color(0xFF261C42), surfaceContainerHigh = Color(0xFF2E2350), surfaceContainerHighest = Color(0xFF382B5E),
     onSurface = Color(0xFFEDE5FF), onSurfaceVariant = Color(0xFFCBC0E6),
 )
@@ -80,6 +80,7 @@ private val NovaScheme = darkColorScheme(
     primary = Nova.Accent, onPrimary = Color(0xFF14102E), primaryContainer = Color(0xFF2A2456), onPrimaryContainer = Color(0xFFE2DDFF),
     secondary = Nova.AccentSoft, onSecondary = Color(0xFF1C1640), secondaryContainer = Color(0xFF262236), onSecondaryContainer = Color(0xFFE2DDFF),
     tertiary = Color(0xFF6FD3FF), onTertiary = Color(0xFF00283A),
+    tertiaryContainer = Color(0xFF2A2456), onTertiaryContainer = Color(0xFFE2DDFF), // one accent: Material's own is pink
     background = Nova.Bg, onBackground = Color(0xFFE9EBF1),
     surface = Nova.Bg, onSurface = Color(0xFFE9EBF1), onSurfaceVariant = Color(0xFF9AA2B1),
     surfaceContainerLowest = Color(0xFF07080C), surfaceContainerLow = Color(0xFF101319), surfaceContainer = Color(0xFF13161D),

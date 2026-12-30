@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,7 +59,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -66,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,7 +97,7 @@ enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloa
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (MenuAction) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    DhaalSheet(onDismissRequest = onDismiss) {
         val items = listOf(
             Triple(MenuAction.Forward, Icons.AutoMirrored.Rounded.ArrowForward, "Forward"),
             Triple(MenuAction.NewTab, Icons.Rounded.Add, "New tab"),
@@ -148,8 +150,8 @@ fun SiteInfoSheet(vm: BrowserViewModel, tab: Tab, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val sec = tab.security
     val https = tab.url.startsWith("https://")
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+    DhaalSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text(tab.displayHost, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.Top) {
@@ -181,6 +183,15 @@ fun SiteInfoSheet(vm: BrowserViewModel, tab: Tab, onDismiss: () -> Unit) {
                         )
                     }
                 }
+            }
+            var perms by remember(tab.url) { mutableStateOf(emptyList<GeckoSession.PermissionDelegate.ContentPermission>()) }
+            LaunchedEffect(tab.url) { perms = app.dhaal.browser.SitePermissions.of(vm.runtime, tab.url, tab.private) }
+            if (perms.isNotEmpty()) {
+                Spacer(Modifier.height(20.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                Text("What this site may do", style = MaterialTheme.typography.titleMedium)
+                perms.forEach { SitePermissionRow(vm, it) }
             }
             Spacer(Modifier.height(20.dp))
             HorizontalDivider()
@@ -242,125 +253,19 @@ fun ZoomBar(vm: BrowserViewModel) {
     }
 }
 
-/** Renders the oldest pending web-page prompt. */
+/** Shows the oldest question of the page on the screen; one from a tab behind it waits its turn. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PromptHost(vm: BrowserViewModel, onPickFiles: (PendingPrompt.File) -> Unit) {
-    val p = vm.prompts.firstOrNull() ?: return
+    val tab = vm.selected
+    val p = vm.prompts.firstOrNull { it.from == null || it.from === tab?.session } ?: return
     fun done() { vm.prompts.remove(p) }
     val context = LocalContext.current
     when (p) {
-        is PendingPrompt.Alert -> AlertDialog(
-            onDismissRequest = { p.ok(); done() },
-            title = p.title?.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-            text = { Text(p.message.orEmpty()) },
-            confirmButton = { TextButton(onClick = { p.ok(); done() }) { Text("OK") } },
-        )
-        is PendingPrompt.Confirm -> AlertDialog(
-            onDismissRequest = { p.cancel(); done() },
-            title = p.title?.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-            text = { Text(p.message.orEmpty()) },
-            confirmButton = { TextButton(onClick = { p.answer(true); done() }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { p.answer(false); done() }) { Text("Cancel") } },
-        )
-        is PendingPrompt.Text -> {
-            var text by remember(p) { mutableStateOf(p.default) }
-            AlertDialog(
-                onDismissRequest = { p.cancel(); done() },
-                title = p.title?.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-                text = { Column { Text(p.message.orEmpty()); OutlinedTextField(text, { text = it }, singleLine = true) } },
-                confirmButton = { TextButton(onClick = { p.answer(text); done() }) { Text("OK") } },
-                dismissButton = { TextButton(onClick = { p.cancel(); done() }) { Text("Cancel") } },
-            )
-        }
-        is PendingPrompt.Auth -> {
-            var user by remember(p) { mutableStateOf("") }
-            var pass by remember(p) { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { p.cancel(); done() },
-                title = { Text("Sign in to ${hostOf(p.host)}") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        p.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true)
-                        OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                    }
-                },
-                confirmButton = { TextButton(onClick = { p.answer(user, pass); done() }) { Text("Sign in") } },
-                dismissButton = { TextButton(onClick = { p.cancel(); done() }) { Text("Cancel") } },
-            )
-        }
-        is PendingPrompt.Choice -> {
-            val chosen = remember(p) { mutableStateListOf<String>().apply { addAll(p.items.filter { it.selected }.map { it.id }) } }
-            ModalBottomSheet(onDismissRequest = { p.cancel(); done() }) {
-                p.title?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding()) {
-                    items(p.items, key = { it.id + it.label }) { item ->
-                        if (item.separator && !item.enabled) {
-                            Text(item.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                        } else {
-                            Row(
-                                Modifier.fillMaxWidth().clickable(enabled = item.enabled) {
-                                    if (p.multiple) { if (item.id in chosen) chosen.remove(item.id) else chosen.add(item.id) } else { p.pick(listOf(item.id)); done() }
-                                }.padding(horizontal = 24.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (p.multiple) { Checkbox(item.id in chosen, null); Spacer(Modifier.width(12.dp)) }
-                                Text(
-                                    item.label, style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (item.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    if (p.multiple) item {
-                        TextButton(onClick = { p.pick(chosen.toList()); done() }, modifier = Modifier.padding(16.dp)) { Text("Done") }
-                    }
-                }
-            }
-        }
-        is PendingPrompt.File -> { onPickFiles(p); done() }
-        is PendingPrompt.DateTime -> {
-            var text by remember(p) { mutableStateOf(p.value.orEmpty()) }
-            AlertDialog(
-                onDismissRequest = { p.cancel(); done() },
-                title = { Text("Choose date / time") },
-                text = { Column { Text("Format: YYYY-MM-DD or HH:MM", style = MaterialTheme.typography.bodySmall); OutlinedTextField(text, { text = it }, singleLine = true) } },
-                confirmButton = { TextButton(onClick = { p.answer(text); done() }) { Text("OK") } },
-                dismissButton = { TextButton(onClick = { p.cancel(); done() }) { Text("Cancel") } },
-            )
-        }
-        is PendingPrompt.LeavePage -> AlertDialog(
-            onDismissRequest = { p.answer(false); done() },
-            title = { Text("Leave this page?") },
-            text = { Text("Changes you made may not be saved.") },
-            confirmButton = { TextButton(onClick = { p.answer(true); done() }) { Text("Leave") } },
-            dismissButton = { TextButton(onClick = { p.answer(false); done() }) { Text("Stay") } },
-        )
-        is PendingPrompt.Repost -> AlertDialog(
-            onDismissRequest = { p.answer(false); done() },
-            title = { Text("Send the form again?") },
-            text = { Text("This page needs data you entered earlier. Sending it again may repeat an action, like a payment.") },
-            confirmButton = { TextButton(onClick = { p.answer(true); done() }) { Text("Resend") } },
-            dismissButton = { TextButton(onClick = { p.answer(false); done() }) { Text("Cancel") } },
-        )
-        is PendingPrompt.Permission -> ModalBottomSheet(onDismissRequest = { p.answer(false); done() }) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-                Text("${p.host.ifEmpty { "This site" }} wants to ${p.what}", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = { p.answer(false); done() }, modifier = Modifier.weight(1f)) { Text("Block") }
-                    androidx.compose.material3.Button(onClick = { p.answer(true); done() }, modifier = Modifier.weight(1f)) { Text("Allow") }
-                }
-            }
-        }
-        is PendingPrompt.LinkMenu -> ModalBottomSheet(onDismissRequest = { done() }) {
+        is PendingPrompt.LinkMenu -> DhaalSheet(onDismissRequest = { done() }) {
             val target = p.link ?: p.src
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
                 Text(target.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                fun row(icon: ImageVector, label: String, action: () -> Unit) {
-                }
                 if (p.link != null) {
                     MenuRow(Icons.Rounded.Add, "Open in new tab") { vm.newTab(p.link, private = vm.selected?.private == true, parentId = vm.selectedId, select = false); vm.events.tryEmit(app.dhaal.browser.BrowserEvent.Message("Opened in a new tab")); done() }
                     MenuRow(Icons.Rounded.Masks, "Open in private tab") { vm.newTab(p.link, private = true, select = true); done() }
@@ -394,6 +299,7 @@ fun PromptHost(vm: BrowserViewModel, onPickFiles: (PendingPrompt.File) -> Unit) 
                 }
             }
         }
+        else -> EnginePrompt(p, tab?.url?.takeIf { it.startsWith("http") }?.let(::hostOf).orEmpty(), onPickFiles, ::done)
     }
 }
 

@@ -59,7 +59,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
@@ -89,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dhaal.DhaalApp
+import app.dhaal.ui.DhaalSheet
 import app.dhaal.ui.DhaalTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -316,7 +316,7 @@ private fun BookMenu(lib: Library, b: BookEntity, onDismiss: () -> Unit, onActio
     var newCollection by remember { mutableStateOf("") }
     val all by lib.dao.books().collectAsState(initial = emptyList())
     val existing = (all.flatMap { it.collectionList() } + listOf("Favourites", "To read")).distinct().sorted()
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    DhaalSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Cover(lib, b, Modifier.width(52.dp).aspectRatio(0.68f))

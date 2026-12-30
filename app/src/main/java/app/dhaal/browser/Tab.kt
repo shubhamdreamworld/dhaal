@@ -87,6 +87,12 @@ class Tab(
     var lastScrollY = 0
     /** A page started loading while the VPN was still connecting (its requests were blocked): reloaded once it is on. */
     var loadedWhileBlocked = false
+    /**
+     * Dhaal itself opened this tab with an address and nothing has arrived yet: the bar keeps that
+     * address instead of "about:blank". Never for a window a page opened: that page can write into
+     * it, and the bar would vouch for words that aren't the site's.
+     */
+    var opening = false
     /** The address whose load failed (Dhaal's error page is showing for it). */
     var failedUrl: String? = null
 

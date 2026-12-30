@@ -4,6 +4,7 @@ import android.app.role.RoleManager
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,9 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,7 +70,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-private fun PageScaffold(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+internal fun PageScaffold(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -175,7 +173,7 @@ private fun UrlRow(title: String, url: String, onClick: () -> Unit, onDelete: ()
 }
 
 @Composable
-private fun Empty(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
+internal fun Empty(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
     Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(12.dp))
@@ -189,6 +187,12 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
     val p by vm.prefs.state.collectAsState()
     val context = LocalContext.current
     fun set(block: (PrefsState) -> PrefsState) = vm.prefs.update(block)
+    var sites by remember { mutableStateOf(false) }
+    if (sites) {
+        BackHandler { sites = false }
+        SitesPage(vm) { sites = false }
+        return
+    }
     PageScaffold("Settings", onBack) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item { Group("General") }
@@ -225,6 +229,7 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
 
             item { Group("Privacy") }
             item { PrivacyPromise() }
+            item { SettingRow("What sites may do", "Location, notifications and other things you allowed or blocked, site by site") { sites = true } }
             item { Toggle("HTTPS-only", "Always use encrypted connections; ask before opening an unencrypted page", p.httpsOnly) { v -> set { it.copy(httpsOnly = v) }; vm.applyRuntimePrefs() } }
             item { Toggle("Search suggestions from ${p.engine.name}", "Off: suggestions come only from your history and bookmarks. On: what you type is sent to the search engine as you type.", p.suggestions) { v -> set { it.copy(suggestions = v) } } }
             item { Toggle("Warn about dangerous sites", "Uses Google Safe Browsing: shortened fingerprints of addresses are checked with Google. Takes effect after restarting Dhaal.", p.safeBrowsing) { v -> set { it.copy(safeBrowsing = v) }; vm.applyRuntimePrefs() } }
@@ -257,7 +262,7 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
             item { Group("About") }
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text("Dhaal 0.1", style = MaterialTheme.typography.titleSmall)
+                    Text("Dhaal ${app.dhaal.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "Built on GeckoView (Mozilla, MPL-2.0). Ad blocking by uBlock Origin (GPLv3). " +
                             "Dhaal is free software under the GNU GPL v3.",
@@ -324,9 +329,7 @@ private fun Choice(title: String, options: List<String>, selected: Int, onSelect
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(8.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, o -> SegmentedButton(i == selected, { onSelect(i) }, SegmentedButtonDefaults.itemShape(i, options.size), label = { Text(o) }) }
-        }
+        Segments(options, selected, onSelect = onSelect)
     }
 }
 

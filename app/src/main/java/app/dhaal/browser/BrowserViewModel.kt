@@ -150,7 +150,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val deferred = lazy && !select
         if (deferred) tab.lazyLoad = true else {
             s.open(runtime)
-            if (!tab.isNewTab) s.loadUri(url)
+            if (!tab.isNewTab) { tab.opening = true; s.loadUri(url) }
         }
         placeTab(tab, select)
         return tab
@@ -353,11 +353,19 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun selectedSession() = selected!!.session
 
+    /** A site's notification was tapped: the page that sent it, another tab of that site, or the site in a new one. */
+    fun openNotified(page: String, site: String) {
+        fun latest(of: (Tab) -> Boolean) = tabs.filter(of).maxByOrNull { if (it.id == selectedId) Long.MAX_VALUE else it.lastActive }
+        val tab = latest { it.url.substringBefore('#') == page.substringBefore('#') } ?: latest { site.isNotEmpty() && (it.url == site || it.url.startsWith(site.trimEnd('/') + "/")) }
+        if (tab != null) select(tab.id) else if (site.startsWith("http")) newTab(site)
+    }
+
     fun closeTab(id: Long) {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val tab = tabs.removeAt(idx)
         WebMedia.closed(tab)
+        prompts.removeAll { it.from === tab.session }
         tab.session.close()
         if (selectedId == id) {
             val next = tab.parentId?.let { p -> tabs.firstOrNull { it.id == p } }
@@ -370,7 +378,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeAll(private: Boolean) {
         tabs.filter { it.private == private }.map { it.id }.forEach { id ->
-            tabs.first { it.id == id }.let { WebMedia.closed(it); it.session.close() }
+            tabs.first { it.id == id }.let { t -> WebMedia.closed(t); prompts.removeAll { it.from === t.session }; t.session.close() }
             tabs.removeAll { it.id == id }
         }
         if (tabs.none { it.id == selectedId }) {
@@ -530,6 +538,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 tab.progress = 0.05f
                 tab.mediaFound = 0
                 tab.article = false
+                (session.promptDelegate as? Prompts)?.newPage()
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
@@ -559,7 +568,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
-                if (url == null || url == "about:blank" && tab.isNewTab) return
+                if (url == null || url == "about:blank" && (tab.isNewTab || tab.opening)) return
+                tab.opening = false
                 // Dhaal's error page keeps the address that failed in the bar (Reload tries it again).
                 if (url.startsWith(ErrorPages.PREFIX)) { tab.failedUrl?.let { tab.url = it }; return }
                 tab.failedUrl = null
@@ -638,6 +648,9 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onCloseRequest(session: GeckoSession) { closeTab(tab.id) }
 
+            // A tapped notification brings its tab to the front (window.focus() alone can't do this).
+            override fun onFocusRequest(session: GeckoSession) { select(tab.id) }
+
             override fun onCrash(session: GeckoSession) {
                 if (tab.id != selectedId) { session.close(); tab.lazyLoad = true; return }
                 events.tryEmit(BrowserEvent.Message("This page crashed. Reloading…"))
@@ -711,7 +724,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 return result
             }
         }
-        s.promptDelegate = Prompts(this)
+        s.promptDelegate = Prompts({ prompts.add(it) }, { prompts.remove(it) })
         s.permissionDelegate = Permissions(this)
     }
 

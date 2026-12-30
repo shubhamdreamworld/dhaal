@@ -119,6 +119,12 @@ class PageView {
         this.el.append(div)
         await new lib.AnnotationLayer({ div, page, viewport: viewport.clone({ dontFlip: true }), linkService: {}, annotationStorage: pdf.annotationStorage })
             .render({ annotations: fields, renderForms: true, enableScripting: false })
+        // For TalkBack: the words the form's maker wrote for a box, or its name in the file.
+        for (const a of fields) {
+            const box = div.querySelector(`[data-annotation-id="${CSS.escape(a.id)}"] :is(input, textarea, select)`)
+            const name = a.alternativeText || (a.fieldName || '').split('.').pop().replace(/\[\d+\]$/, '').replace(/[_-]+/g, ' ')
+            if (box && name && !box.ariaLabel) box.ariaLabel = a.radioButton && a.buttonValue ? `${name}: ${a.buttonValue}` : name
+        }
     }
     /** The highlight, line, drawing or note at a point of the screen, or null. */
     noteAt(x, y) {

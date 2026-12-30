@@ -73,12 +73,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +102,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dhaal.ui.DhaalSheet
 import app.dhaal.ui.GeckoPage
 
 private enum class Panel { None, Tools, Contents, GoTo, Mark, Password, Watermark, Split, Pages, Write, Sign, Ask, Leave }
@@ -173,6 +172,7 @@ fun PdfScreen(a: PdfActivity) {
         AskDialog("This PDF is locked", "Password", "Open", secret = true, onDismiss = { a.finish() }, note = if (wrong) "That password doesn't open it. Try again." else null, key = wrong) { a.unlock(it) }
     }
     a.note?.let { n -> NoteSheet(a, n) }
+    a.questions.firstOrNull()?.let { q -> app.dhaal.ui.EnginePrompt(q, a.name) { a.questions.remove(q) } }
     a.problem?.let { text ->
         AlertDialog(onDismissRequest = { a.problem = null }, text = { Text(text) }, confirmButton = { TextButton(onClick = { a.problem = null }) { Text("OK") } })
     }
@@ -313,7 +313,7 @@ private fun Working(label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) =
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    DhaalSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 12.dp)) { content() }
     }
 

@@ -11,7 +11,8 @@ body { margin: 0; }
 ::highlight(hit) { background-color: rgb(255 200 0 / .45); }
 ::highlight(now) { background-color: rgb(255 120 0 / .65); }
 ::highlight(say) { background-color: rgb(124 92 255 / .32); }
-.page > .annotationLayer { z-index: 3; }
+/* No black frame for "the mouse is over it": a finger leaves that behind on the box it touched. */
+.page > .annotationLayer { z-index: 3; --input-hover-border-color: transparent; }
 .page > .bad { position: absolute; inset: 30% 12% auto; margin: 0; text-align: center; font: 500 16px/1.5 system-ui, sans-serif; color: #40434c; }
 /* Night: the paper turns dark, the pictures of text with it. */
 body.night { background: #000; }

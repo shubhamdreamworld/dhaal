@@ -1,9 +1,11 @@
 package app.dhaal
 
+import android.Manifest
 import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
@@ -21,12 +23,14 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import app.dhaal.browser.BrowserEvent
 import app.dhaal.browser.BrowserViewModel
-import app.dhaal.browser.PendingPrompt
+import app.dhaal.browser.SiteNotifications
 import app.dhaal.data.BrowserDb
 import app.dhaal.ui.BrowserScreen
 import app.dhaal.ui.DhaalTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.StorageController
 
 class MainActivity : FragmentActivity() {
@@ -35,21 +39,42 @@ class MainActivity : FragmentActivity() {
     /** A link that wants another app: asked first, never opened silently. */
     private var askExternal by androidx.compose.runtime.mutableStateOf<Intent?>(null)
 
-    private var pendingFiles: PendingPrompt.File? = null
-    private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        pendingFiles?.pick(this, uris)
-        pendingFiles = null
-    }
+    private val files = app.dhaal.ui.FileChooser(this)
     private var pendingPermission: ((Boolean) -> Unit)? = null
+    /** What Android no longer asks about because it was refused twice: only its settings can change that. */
+    private var refused by androidx.compose.runtime.mutableStateOf<String?>(null)
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        pendingPermission?.invoke(result.values.all { it })
+        // The rough location is enough for a site that wanted the exact one.
+        val rough = result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        val no = result.filter { (p, ok) -> !ok && !(rough && p == Manifest.permission.ACCESS_FINE_LOCATION) }.keys
+        val shut = no.filter { !shouldShowRequestPermissionRationale(it) }
+        if (shut.isNotEmpty() && SystemClock.elapsedRealtime() - permissionsAsked < 400) refused = when {
+            shut.any { "LOCATION" in it } -> "your location"
+            Manifest.permission.CAMERA in shut -> "the camera"
+            Manifest.permission.RECORD_AUDIO in shut -> "the microphone"
+            Manifest.permission.POST_NOTIFICATIONS in shut -> "notifications"
+            else -> null
+        }
+        pendingPermission?.invoke(no.isEmpty())
         pendingPermission = null
+    }
+    private var permissionsAsked = 0L
+
+    /** Passkeys and security keys: the engine asks Android (or Google Play services) in a window of theirs. */
+    private var engineWaits: GeckoResult<Intent>? = null
+    private val forEngine = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val data = r.data
+        if (r.resultCode == RESULT_OK && data != null) engineWaits?.complete(data) else engineWaits?.completeExceptionally(IllegalStateException("cancelled"))
+        engineWaits = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleIntent(intent)
+        (application as DhaalApp).runtime.activityDelegate = GeckoRuntime.ActivityDelegate { ask ->
+            GeckoResult<Intent>().also { engineWaits = it; forEngine.launch(androidx.activity.result.IntentSenderRequest.Builder(ask.intentSender).build()) }
+        }
 
         lifecycleScope.launch {
             vm.events.collect { e ->
@@ -57,7 +82,7 @@ class MainActivity : FragmentActivity() {
                     is BrowserEvent.OpenExternal -> askExternal = e.intent
                     is BrowserEvent.OpenPdf -> app.dhaal.pdf.PdfActivity.open(this@MainActivity, e.file, e.name, e.private)
                     is BrowserEvent.Message -> Toast.makeText(this@MainActivity, e.text, Toast.LENGTH_SHORT).show()
-                    is BrowserEvent.AndroidPermissions -> { pendingPermission = e.onResult; askPermissions.launch(e.permissions) }
+                    is BrowserEvent.AndroidPermissions -> { pendingPermission?.invoke(false); pendingPermission = e.onResult; permissionsAsked = SystemClock.elapsedRealtime(); askPermissions.launch(e.permissions) }
                 }
             }
         }
@@ -120,16 +145,28 @@ class MainActivity : FragmentActivity() {
                 }
                 BrowserScreen(
                     vm = vm,
-                    onPickFiles = { p ->
-                        pendingFiles = p
-                        pickFiles.launch(p.mimeTypes.ifEmpty { listOf("*/*") }.toTypedArray())
-                    },
+                    onPickFiles = files::choose,
                     onShare = { url -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null)) },
                     onDownloads = { runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } },
                     onExit = { moveTaskToBack(true) },
                     onPip = ::enterPip,
                     inPip = inPip,
                 )
+                files.Sheets()
+                refused?.let { what ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { refused = null },
+                        title = { androidx.compose.material3.Text("Android doesn't let Dhaal use $what") },
+                        text = { androidx.compose.material3.Text("It was refused before, so Android no longer asks. You can allow it in Android's settings, under Permissions, and try again.") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                refused = null
+                                runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+                            }) { androidx.compose.material3.Text("Open settings") }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { refused = null }) { androidx.compose.material3.Text("Not now") } },
+                    )
+                }
             }
         }
     }
@@ -142,6 +179,11 @@ class MainActivity : FragmentActivity() {
     /** Links from other apps, shared text, and web searches open in a new tab. */
     private fun handleIntent(intent: Intent?) {
         intent ?: return
+        if (intent.action == SiteNotifications.ACTION) {
+            @Suppress("DEPRECATION") intent.getParcelableExtra<org.mozilla.geckoview.WebNotification>(SiteNotifications.NOTE)?.click()
+            vm.openNotified(intent.getStringExtra(SiteNotifications.PAGE).orEmpty(), intent.getStringExtra(SiteNotifications.SITE).orEmpty())
+            return
+        }
         val text = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
