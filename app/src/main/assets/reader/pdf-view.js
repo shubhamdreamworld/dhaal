@@ -287,8 +287,9 @@ async function textOf(i) {
  * The words of page [i] as one line, and for each letter where it came from: [text item, from, to].
  * [clean] turns each letter into what is compared. A word cut in two at the end of a line is one word again.
  */
-async function flow(i, clean = c => c, join = true) {
+async function flow(i, clean = c => c, join = true, blocks = null) {
     const items = await textOf(i)
+    const ended = blocks && lineEnds(items)
     let all = ''
     const owner = []
     const add = (s, o) => { for (const c of s) { if (c === ' ' && (!all || all.endsWith(' '))) continue; all += c; for (let n = 0; n < c.length; n++) owner.push(o) } }
@@ -298,6 +299,7 @@ async function flow(i, clean = c => c, join = true) {
         if (!it.hasEOL) return
         const next = items.slice(k + 1, k + 4).find(x => x.str.trim())?.str.trim()
         if (join && /\p{L}[-\u00ad\u2010]$/u.test(all) && next && /^\p{Ll}/u.test(next)) { all = all.slice(0, -1); owner.pop() } else add(' ', [k, o, o])
+        if (ended?.has(k)) blocks.push(all.length)
     })
     return { all, owner }
 }
@@ -360,17 +362,53 @@ async function bring(h, still) {
 
 // ---- reading aloud ---------------------------------------------------------------------------------
 let saying = null, spoken = [] // spoken: the sentences of the page being read
+/**
+ * The lines after which something new starts though no full stop says so: a heading, a list or table
+ * line, the end of a paragraph. Without it a heading was read as one sentence with the text under it.
+ * A line ended on purpose when the next word would still have fitted on it.
+ */
+function lineEnds(items) {
+    const out = new Set(), lines = []
+    let line = null
+    items.forEach((it, k) => {
+        if (it.str.trim() && Math.abs(it.transform[1]) < .01) {
+            const x = it.transform[4], size = it.height || Math.abs(it.transform[3])
+            line ??= { a: x, b: x, y: it.transform[5], size, first: it }
+            line.a = Math.min(line.a, x); line.b = Math.max(line.b, x + it.width); line.size = Math.max(line.size, size)
+        }
+        if (it.hasEOL && line) { line.eol = k; lines.push(line); line = null }
+    })
+    lines.forEach((l, n) => {
+        const next = lines[n + 1] || line
+        if (!next) return
+        const word = next.first.str.trimStart().split(/\s/)[0]
+        if (/^\p{Ll}/u.test(word)) return // goes on
+        const edge = Math.max(...lines.slice(Math.max(0, n - 8), n + 9).filter(o => o.a < l.b && o.b > l.a).map(o => o.b))
+        const width = next.first.width * word.length / (next.first.str.length || 1)
+        const size = Math.max(l.size, next.size) / Math.min(l.size, next.size)
+        if (size > 1.12 || l.y - next.y > 1.9 * l.size || l.b + width + l.size * 1.5 < edge) out.add(l.eol)
+    })
+    return out
+}
+/** "Dr. Rao" and "Ph.D. programme" are not cut at the full stop, nor "1. Eligibility". */
+const SHORT = /(^|[\s(])(Dr|Mr|Mrs|Ms|Prof|Sh|Smt|St|No|Nos|Rs|Fig|Sec|Art|Vol|vs|viz|e\.g|i\.e|Ph\. ?D|LL\. ?[BMD]|[BM]\. ?(A|Sc|Com|Tech|Ed|Phil)|\p{Lu}(\.\p{Lu})*)\.$/iu
+const NUMBER = /^[•\s]*\(?(\p{N}{1,3}|[ivxlc]{1,5}|\p{L})[.)]$/iu
 /** Page [i] as sentences; the app speaks them and says which one it is at. */
 async function sentences(i) {
-    const { all, owner } = await flow(i)
+    const blocks = []
+    const { all, owner } = await flow(i, undefined, undefined, blocks)
     spoken = []
     const cut = new Intl.Segmenter(undefined, { granularity: 'sentence' })
-    let from = 0
-    for (const s of cut.segment(all)) {
-        const to = s.index + s.segment.length, text = all.slice(from, to).trim()
-        if (to < all.length && /(^|[\s(])(Dr|Mr|Mrs|Ms|Prof|Sh|Smt|St|No|Nos|Rs|Fig|Sec|Art|Vol|vs|viz|e\.g|i\.e|\p{Lu})\.$/iu.test(text)) continue // "Dr. Rao" is one sentence
-        if (/[\p{L}\p{N}]/u.test(text)) spoken.push({ page: i, owner, a: from, b: from + all.slice(from, to).trimEnd().length, text })
-        from = to
+    let start = 0
+    for (const end of new Set([...blocks, all.length])) {
+        let from = start
+        for (const s of cut.segment(all.slice(start, end))) {
+            const to = start + s.index + s.segment.length, text = all.slice(from, to).trim()
+            if (to < end && (SHORT.test(text) || NUMBER.test(text))) continue
+            if (/[\p{L}\p{N}]/u.test(text)) spoken.push({ page: i, owner, a: from, b: from + all.slice(from, to).trimEnd().length, text })
+            from = to
+        }
+        start = end
     }
     return { sentences: spoken.map(s => s.text), lang: script(all) }
 }

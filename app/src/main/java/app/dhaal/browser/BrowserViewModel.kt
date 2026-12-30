@@ -770,7 +770,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 // A tab opened only for this PDF never showed a page: it would stay behind, empty.
                 withContext(Dispatchers.Main) { if (!tab.canGoBack && (tab.url == "about:blank" || tab.url == address) && tabs.size > 1) closeTab(tab.id) }
             }
-            else { f.delete(); events.tryEmit(BrowserEvent.Message("The connection broke before the PDF arrived. Try again.")) }
+            else {
+                f.delete()
+                withContext(Dispatchers.Main) {
+                    // A tab that is showing something else keeps it; an empty one says what happened.
+                    if (!tab.canGoBack && tab in tabs && (tab.url == "about:blank" || tab.url == address)) {
+                        tab.failedUrl = address
+                        tab.session.loadUri(ErrorPages.uri(address, "cut", 0))
+                    } else events.tryEmit(BrowserEvent.Message("The connection broke before the PDF arrived. Try again."))
+                }
+            }
         }
     }
 

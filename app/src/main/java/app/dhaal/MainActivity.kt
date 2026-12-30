@@ -24,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import app.dhaal.browser.BrowserEvent
 import app.dhaal.browser.BrowserViewModel
 import app.dhaal.browser.SiteNotifications
+import app.dhaal.browser.WebMedia
 import app.dhaal.data.BrowserDb
 import app.dhaal.ui.BrowserScreen
 import app.dhaal.ui.DhaalTheme
@@ -184,6 +185,7 @@ class MainActivity : FragmentActivity() {
             vm.openNotified(intent.getStringExtra(SiteNotifications.PAGE).orEmpty(), intent.getStringExtra(SiteNotifications.SITE).orEmpty())
             return
         }
+        if (intent.action == WebMedia.ACTION) { WebMedia.current?.let { vm.select(it.id) }; return }
         val text = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)

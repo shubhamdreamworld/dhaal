@@ -17,11 +17,15 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import app.dhaal.MainActivity
+import app.dhaal.R
+import app.dhaal.media.ReadAloud
+import app.dhaal.media.SoundFocus
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONObject
@@ -69,12 +73,28 @@ class TabMedia(val session: GeckoMediaSession) {
  * Dhaal alive meanwhile and shows the controls. Pages that pause themselves when hidden still do.
  */
 object WebMedia {
+    /** The media card was tapped: show the tab that plays. */
+    const val ACTION = "app.dhaal.PLAYING_TAB"
+
     private val arbiter = PlaybackArbiter<Tab>()
     /** The tab whose media the system controls show. */
     val current: Tab? get() = arbiter.current
     private var controller: ListenableFuture<MediaController>? = null
     private var player: WebPlayer? = null
     private var appContext: Context? = null
+    private var focus: SoundFocus? = null
+
+    private fun pause() { current?.media?.let { if (it.playing) it.session.pause() } }
+
+    /**
+     * A book or PDF starts to be read aloud: one thing is heard at a time, and one card is shown.
+     * With the paused tab's still there, Android gave it the headphones' buttons. It comes back with the tab's next play.
+     */
+    fun quiet() {
+        val tab = current ?: return
+        pause()
+        closed(tab)
+    }
 
     fun player(): WebPlayer = player ?: WebPlayer().also { player = it }
 
@@ -98,6 +118,7 @@ object WebMedia {
 
             override fun onPlay(session: GeckoSession, mediaSession: GeckoMediaSession) {
                 tab.media?.let { it.setPosition(it.position(), it.durationSec, it.rate); it.playing = true }
+                ReadAloud.quiet()
                 // A new video (or a new page) starts at 1×: give it the speed chosen in this tab.
                 if (tab.speed != 1.0) sendSpeed(tab)
                 changed(context, tab)
@@ -144,7 +165,9 @@ object WebMedia {
     private fun changed(context: Context, tab: Tab) {
         val m = tab.media ?: return
         carryOut(context, arbiter.changed(tab, m.playing))
-        if (current === tab) player().refresh()
+        if (current !== tab) return
+        player().refresh()
+        (focus ?: SoundFocus(context, speech = false, { current?.media?.playing == true }, ::pause, { current?.media?.session?.play() }).also { focus = it }).changed()
     }
 
     fun closed(tab: Tab) {
@@ -165,6 +188,7 @@ object WebMedia {
                 // Nothing is left to control: the notification goes and the service ends, so Dhaal
                 // costs no battery while nothing plays.
                 player?.refresh()
+                focus?.release(); focus = null
                 controller?.let { MediaController.releaseFuture(it) }
                 controller = null
                 runCatching { context.stopService(Intent(context, WebMediaService::class.java)) }
@@ -241,9 +265,10 @@ class WebMediaService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            this, 0, Intent(this, MainActivity::class.java).setAction(WebMedia.ACTION).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_note) })
         session = MediaSession.Builder(this, WebMedia.player()).setSessionActivity(open).build()
     }
 

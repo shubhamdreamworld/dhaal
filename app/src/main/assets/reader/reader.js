@@ -969,7 +969,7 @@ async function ttsStart(fromRange) {
 function ttsPause() {
     tts.playing = false
     tts.gen++
-    send({ type: 'tts.stop' })
+    send({ type: 'tts.stop', paused: true })
     $('#tts-play').setAttribute('aria-label', 'Play')
     setIcon($('#tts-play'), 'play')
 }
@@ -988,6 +988,13 @@ function ttsStop() {
 }
 H['tts.mark'] = m => { if (m.gen === tts.gen) view.tts?.setMark(m.mark) }
 H['tts.done'] = m => { if (m.gen === tts.gen && tts.on && tts.playing) ttsSpeak(view.tts.next()) }
+// The notification, the lock screen and headphone buttons.
+H['tts.control'] = m => {
+    if (!tts.on) return
+    if (m.do === 'stop') ttsStop()
+    else if (m.do === 'next' || m.do === 'prev') $(`#tts-${m.do}`).click()
+    else if (tts.playing !== (m.do === 'play')) $('#tts-play').click()
+}
 H['tts.stopped'] = m => { if (tts.on) { ttsStop(); if (m.why) toast(m.why) } }
 $('#b-tts').onclick = () => { setUI(false); tts.on ? ttsStop() : ttsStart() }
 $('#tts-play').onclick = () => tts.playing ? ttsPause() : (tts.on = true, ttsSpeak(view.tts.resume()))

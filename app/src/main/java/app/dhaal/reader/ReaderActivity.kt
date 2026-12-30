@@ -21,6 +21,8 @@ import androidx.lifecycle.lifecycleScope
 import app.dhaal.DhaalApp
 import app.dhaal.MainActivity
 import app.dhaal.ai.AiState
+import app.dhaal.media.ReadAloud
+import app.dhaal.media.Reads
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,7 +43,7 @@ import java.io.File
  * do — reading the file, the library database, volume keys, brightness, text-to-speech and
  * Dhaal AI. Books from private tabs (Reader view) open with [EXTRA_PRIVATE]: nothing is stored.
  */
-class ReaderActivity : ComponentActivity() {
+class ReaderActivity : ComponentActivity(), Reads {
     private val dhaal get() = application as DhaalApp
     private val library by lazy { Library.get(this) }
     private val rid = System.nanoTime().toString(36)
@@ -60,6 +62,7 @@ class ReaderActivity : ComponentActivity() {
     private var navBottom = 0f
     private var navSides = ""
     private var ttsOn = false
+    private var speaking = false
     private var exitAsked = false
     /** The reader page's bars are showing (then Android's are too). */
     private var chromeShown = false
@@ -222,12 +225,14 @@ class ReaderActivity : ComponentActivity() {
             "saveOffline" -> saveOffline()
             "tts.speak" -> {
                 ttsOn = true
+                speaking = true
                 setKeepOn(true)
                 val arr = m.optJSONArray("items") ?: JSONArray()
                 val items = List(arr.length()) { i -> arr.getJSONObject(i).let { it.optString("mark") to it.optString("text") } }
                 tts.speak(m.optInt("gen"), m.optString("lang"), items, m.optDouble("rate", 1.0).toFloat(), m.optDouble("pitch", 1.0).toFloat())
+                ReadAloud.changed(this, this)
             }
-            "tts.stop" -> { tts.stop(); ttsEnded() }
+            "tts.stop" -> { tts.stop(); if (m.optBoolean("paused")) { speaking = false; ReadAloud.changed(this, this) } else ttsEnded() }
             "tts.sleep" -> tts.sleep(m.optInt("minutes"))
             "ai" -> runAi(m)
             "ai.cancel" -> { aiJob?.cancel(); aiJob = null }
@@ -247,6 +252,7 @@ class ReaderActivity : ComponentActivity() {
         if (bytesLen == 0L) { toPage(JSONObject().put("type", "error").put("text", "The file is missing or empty.")); return }
         val n = ((bytesLen + chunk - 1) / chunk).toInt()
         val b = o.book
+        if (!private) title = b?.title ?: o.title
         val init = JSONObject()
             .put("type", "init")
             .put("book", JSONObject()
@@ -410,9 +416,20 @@ class ReaderActivity : ComponentActivity() {
      */
     private fun ttsEnded() {
         ttsOn = false
+        speaking = false
+        ReadAloud.ended(this, this)
         setKeepOn(keepOn)
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) session.setActive(false)
     }
+
+    // The lock screen, the notification and the headphones' buttons: the page has the reading, so it does what they ask.
+    override val readingTitle get() = if (private) "" else title.toString()
+    override val readingNow get() = ttsOn && speaking
+    override fun readOn() = control("play")
+    override fun readPause() = control("pause")
+    override fun readSkip(step: Int) = control(if (step > 0) "next" else "prev")
+    override fun readStop() = control("stop")
+    private fun control(what: String) { toPage(JSONObject().put("type", "tts.control").put("do", what)) }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -421,6 +438,7 @@ class ReaderActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ReaderLink.unregister(rid)
+        ReadAloud.ended(this, this)
         tts.shutdown()
         aiJob?.cancel()
         runCatching { session.close() }

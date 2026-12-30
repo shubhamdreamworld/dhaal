@@ -36,6 +36,8 @@ import app.dhaal.DhaalApp
 import app.dhaal.MainActivity
 import app.dhaal.download.MediaTypes
 import app.dhaal.download.StoreTarget
+import app.dhaal.media.ReadAloud
+import app.dhaal.media.Reads
 import app.dhaal.reader.ReaderLink
 import app.dhaal.ui.DhaalTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -73,7 +75,7 @@ data class ContentsRow(val title: String, val depth: Int, val page: Int)
  * tools are [PdfTools]. Every change is made on a copy in the cache: the file you opened stays as
  * it is until you save a new one. PDFs from the web, from other apps and from Downloads open here.
  */
-class PdfActivity : ComponentActivity() {
+class PdfActivity : ComponentActivity(), Reads {
     private val dhaal get() = application as DhaalApp
     /** Names this screen and its folder of working copies; the same again when Android brings the screen back. */
     private lateinit var rid: String
@@ -653,9 +655,19 @@ class PdfActivity : ComponentActivity() {
         line = from; paused = false
         turn++
         voice().speak(turn, voiceLang, lines.drop(from).mapIndexed { k, t -> "${from + k}" to t }, speed, 1f)
+        ReadAloud.changed(this, this)
     }
 
-    fun pauseReading() { if (paused) speak(line) else { paused = true; turn++; voice?.stop() } }
+    fun pauseReading() { if (paused) speak(line) else { paused = true; turn++; voice?.stop(); ReadAloud.changed(this, this) } }
+
+    // The lock screen, the notification and the headphones' buttons.
+    override val readingTitle get() = if (private) "" else name
+    override val readingNow get() = reading && !paused
+    override fun readOn() { if (reading && paused) pauseReading() }
+    override fun readPause() { if (readingNow) pauseReading() }
+    override fun readSkip(step: Int) { if (reading) skipReading(step) }
+    override fun readStop() = stopReading()
+
     fun skipReading(step: Int) {
         when (val to = line + step) {
             in lines.indices -> speak(to)
@@ -673,6 +685,7 @@ class PdfActivity : ComponentActivity() {
         reading = false; paused = false; turn++
         fetching?.cancel()
         voice?.stop()
+        ReadAloud.ended(this, this)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         toPage("pdf.say", "n" to -1)
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) session.setActive(false)
@@ -693,6 +706,7 @@ class PdfActivity : ComponentActivity() {
     override fun onPause() { if (!reading) session.setActive(false); super.onPause() }
 
     override fun onDestroy() {
+        stopReading()
         voice?.shutdown()
         ReaderLink.unregister(rid)
         runCatching { session.close() }

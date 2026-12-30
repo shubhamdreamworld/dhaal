@@ -25,6 +25,7 @@
     httpsonly: ['🔒', 'No secure version of this site', `${site} doesn't offer a secure (HTTPS) connection, and Dhaal opens secure pages only. You can allow insecure sites in Settings → Privacy.`, false],
     unsafe: ['⛔', 'Deceptive or harmful site', `${site} is reported as unsafe (phishing or malware). The page was not opened.`, false],
     redirect: ['🔁', 'This page keeps redirecting', `${site} sends the browser round in a loop. Clearing this site's cookies often fixes it.`, true],
+    cut: ['📄', "The PDF didn't arrive completely", `The connection to ${site} broke before the whole file was here. Try again.`, true],
     content: ['📄', "This page can't be shown", `${site} sent something Dhaal can't display (damaged or an unsupported type).`, true],
     address: ['❓', "That address doesn't work", "It isn't a web address Dhaal can open. Check it, or type words to search instead.", false],
     unknown: ['⚠️', "This page didn't load", `Something went wrong while opening ${site}. Try again.`, true],
@@ -35,7 +36,7 @@
   document.title = title
   document.getElementById('text').textContent = text
   document.getElementById('url').textContent = url
-  if (code) document.getElementById('code').textContent = 'Error ' + code
+  if (code && code !== '0') document.getElementById('code').textContent = 'Error ' + code
   const b = document.getElementById('retry')
   if (retry && /^https?:\/\//i.test(url)) {
     b.hidden = false

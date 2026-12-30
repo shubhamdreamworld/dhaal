@@ -5,12 +5,17 @@ body { margin: 0; }
 /* On the page, not the root: a page has its own scale, and variables are worked out where they are set. */
 .page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; position: relative; margin: 0 auto; background: #fff; overflow: hidden; contain: layout paint; }
 .page > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.page > .textLayer { z-index: 1; }
+/* Colours on the words go behind them like a marker's ink, so the letters stay black (at night: white). */
+.page > .textLayer { z-index: 1; mix-blend-mode: multiply; }
+body.night .page > .textLayer { mix-blend-mode: screen; }
 .page > a { position: absolute; z-index: 2; }
 /* The words found (the one you are on is stronger), and the sentence being read aloud. */
-::highlight(hit) { background-color: rgb(255 200 0 / .45); }
-::highlight(now) { background-color: rgb(255 120 0 / .65); }
-::highlight(say) { background-color: rgb(124 92 255 / .32); }
+::highlight(hit) { background-color: rgb(255 226 110); }
+::highlight(now) { background-color: rgb(255 160 60); }
+::highlight(say) { background-color: rgb(205 194 255); }
+body.night ::highlight(hit) { background-color: rgb(110 86 0); }
+body.night ::highlight(now) { background-color: rgb(170 80 0); }
+body.night ::highlight(say) { background-color: rgb(70 50 150); }
 /* No black frame for "the mouse is over it": a finger leaves that behind on the box it touched. */
 .page > .annotationLayer { z-index: 3; --input-hover-border-color: transparent; }
 .page > .bad { position: absolute; inset: 30% 12% auto; margin: 0; text-align: center; font: 500 16px/1.5 system-ui, sans-serif; color: #40434c; }
