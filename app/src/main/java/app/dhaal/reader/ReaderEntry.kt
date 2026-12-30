@@ -24,13 +24,13 @@ object ReaderEntry {
     /** Opens a library book where you left it, for an address made with [BOOK_SCHEME]. */
     fun openBookUrl(context: Context, url: String): Boolean {
         val id = url.removePrefix(BOOK_SCHEME).toLongOrNull() ?: return false
-        context.startActivity(Intent(context, ReaderActivity::class.java).putExtra(ReaderActivity.EXTRA_BOOK_ID, id))
+        ReaderActivity.open(context, id)
         return true
     }
 
     /** Opens a downloaded or picked file in the reader (it is copied into the library). */
     fun openFile(context: Context, uri: android.net.Uri) {
-        context.startActivity(Intent(context, ReaderActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        context.startActivity(ReaderActivity.inside(context, "").setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
     /**
@@ -56,11 +56,11 @@ object ReaderEntry {
             }
             val file = withContext(Dispatchers.IO) {
                 File(context.cacheDir, "articles").apply { mkdirs() }
-                    .let { File(it, "a-${System.nanoTime()}.html") }
+                    .let { File(it, (if (private) "private-" else "a-") + System.nanoTime() + ".html") } // a private one is cleaned away at the next start
                     .apply { writeText(articleHtml(a)) }
             }
             context.startActivity(
-                Intent(context, ReaderActivity::class.java)
+                ReaderActivity.inside(context, file.name)
                     .putExtra(ReaderActivity.EXTRA_FILE, file.absolutePath)
                     .putExtra(ReaderActivity.EXTRA_TITLE, a.optString("title").ifBlank { title })
                     .putExtra(ReaderActivity.EXTRA_SOURCE, url)

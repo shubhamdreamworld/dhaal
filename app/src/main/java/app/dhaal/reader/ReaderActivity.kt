@@ -20,6 +20,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import app.dhaal.DhaalApp
 import app.dhaal.MainActivity
+import app.dhaal.Windows
 import app.dhaal.ai.AiState
 import app.dhaal.media.ReadAloud
 import app.dhaal.media.Reads
@@ -36,7 +37,6 @@ import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
-import org.mozilla.geckoview.GeckoView
 import java.io.File
 
 /**
@@ -100,7 +100,7 @@ class ReaderActivity : ComponentActivity(), Reads {
             override fun onLoadRequest(s: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 // The book's pages are blob: documents in frames; only web addresses leave for the browser.
                 if (!request.uri.startsWith("http")) return null
-                if (request.uri.startsWith("http")) openInBrowser(request.uri)
+                openInBrowser(request.uri)
                 return GeckoResult.fromValue(AllowOrDeny.DENY)
             }
             override fun onNewSession(s: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
@@ -113,7 +113,7 @@ class ReaderActivity : ComponentActivity(), Reads {
             override fun onKill(s: GeckoSession) { reload() }
         }
         session.open(dhaal.runtime)
-        val view = GeckoView(this)
+        val view = app.dhaal.ui.PlacedGeckoView(this)
         view.setSession(session)
         // Edge to edge means Android no longer resizes the window for the keyboard: the frame
         // around the page leaves room for it (search box, notes).
@@ -146,7 +146,26 @@ class ReaderActivity : ComponentActivity(), Reads {
                 else lifecycleScope.launch { exitAsked = true; delay(700); if (exitAsked) finish() }
             }
         })
-        lifecycleScope.launch { bookReady.complete(resolveBook(intent)) }
+        // Android may have ended the app behind another one: a file from elsewhere is in the library by now.
+        savedInstanceState?.getLong("book")?.takeIf { it > 0 }?.let { intent.putExtra(EXTRA_BOOK_ID, it) }
+        lifecycleScope.launch {
+            val book = resolveBook(intent)
+            // A private tab's article is gone once the app was closed.
+            if (private && book?.file?.exists() == false) { finish(); return@launch }
+            Windows.name(this@ReaderActivity, if (private) "Private page" else book?.title?.ifBlank { null } ?: "Book")
+            bookReady.complete(book)
+        }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putLong("book", bookId)
+    }
+
+    /** The same book again only comes to the front; another one that was shared gets a window of its own. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.data == null) startActivity(Intent(intent).setClass(this, ReaderActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
     }
 
     private fun reload() {
@@ -350,12 +369,11 @@ class ReaderActivity : ComponentActivity(), Reads {
     /**
      * Close the document and carry on browsing (owner, 26 Nov 2026): back to Dhaal's browser
      * with its tabs as they were, even when the book was opened from the Library (finishing
-     * alone went back to the Library, a second screen to leave).
+     * alone went back to the Library, a second screen to leave). A book another app opened goes
+     * back to that app.
      */
     private fun closeToBrowser() {
-        runCatching {
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        }
+        if (intent.getBooleanExtra(Windows.INSIDE, false)) runCatching { startActivity(Intent(this, MainActivity::class.java)) }
         finish()
     }
 
@@ -443,7 +461,7 @@ class ReaderActivity : ComponentActivity(), Reads {
         tts.shutdown()
         aiJob?.cancel()
         runCatching { session.close() }
-        tempFile?.let { if (it.parentFile?.name == "articles") it.delete() }
+        if (isFinishing) tempFile?.let { if (it.parentFile?.name == "articles") it.delete() }
         super.onDestroy()
     }
 
@@ -454,8 +472,10 @@ class ReaderActivity : ComponentActivity(), Reads {
         const val EXTRA_SOURCE = "app.dhaal.reader.SOURCE"
         const val EXTRA_PRIVATE = "app.dhaal.reader.PRIVATE"
 
-        fun open(context: Context, bookId: Long) {
-            context.startActivity(Intent(context, ReaderActivity::class.java).putExtra(EXTRA_BOOK_ID, bookId))
-        }
+        /** A window for a book or article opened inside Dhaal; [id] tells it from the others. */
+        fun inside(context: Context, id: String): Intent =
+            Intent(context, ReaderActivity::class.java).setData(Uri.fromParts("dhaal-book", id, null)).putExtra(Windows.INSIDE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        fun open(context: Context, bookId: Long) = context.startActivity(inside(context, "$bookId").putExtra(EXTRA_BOOK_ID, bookId))
     }
 }

@@ -6,11 +6,34 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import android.view.inputmethod.CursorAnchorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
+
+/**
+ * The keyboard stays away once it was put away.
+ *
+ * When the cursor leaves a box the engine asks Android for a new connection to the keyboard, and
+ * that alone brought a keyboard you had closed back up for a third of a second (31 Dec 2026).
+ */
+private class CalmKeyboard(private val engine: GeckoSession.TextInputDelegate) : GeckoSession.TextInputDelegate {
+    private var leaving = false
+    override fun restartInput(session: GeckoSession, reason: Int) {
+        leaving = reason == GeckoSession.TextInputDelegate.RESTART_REASON_BLUR
+        try { engine.restartInput(session, reason) } finally { leaving = false }
+    }
+    override fun showSoftInput(session: GeckoSession) { if (!leaving) engine.showSoftInput(session) }
+    override fun hideSoftInput(session: GeckoSession) = engine.hideSoftInput(session)
+    override fun updateSelection(session: GeckoSession, start: Int, end: Int, composingStart: Int, composingEnd: Int) =
+        engine.updateSelection(session, start, end, composingStart, composingEnd)
+    override fun updateExtractedText(session: GeckoSession, request: ExtractedTextRequest, text: ExtractedText) = engine.updateExtractedText(session, request, text)
+    override fun updateCursorAnchorInfo(session: GeckoSession, info: CursorAnchorInfo) = engine.updateCursorAnchorInfo(session, info)
+}
 
 /** One of Dhaal's own pages (the PDF viewer, uBlock's popup) as a part of a Compose screen. */
 @Composable
@@ -28,6 +51,12 @@ fun GeckoPage(session: GeckoSession, modifier: Modifier = Modifier) =
  * (What a finger touches is found by its place in the page, which was right all along.)
  */
 open class PlacedGeckoView(context: Context) : GeckoView(context) {
+    override fun setSession(session: GeckoSession) {
+        super.setSession(session)
+        val d = session.textInput.delegate
+        if (d !is CalmKeyboard) session.textInput.setDelegate(CalmKeyboard(d))
+    }
+
     private var engine: AccessibilityNodeProvider? = null
     private var placed: AccessibilityNodeProvider? = null
 

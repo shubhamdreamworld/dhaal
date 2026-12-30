@@ -24,6 +24,7 @@ class DhaalApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Windows.watch(this)
         // The AI never works in the background: when no Dhaal screen is visible any answer
         // being written stops and the model leaves RAM (it reloads on the next question).
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

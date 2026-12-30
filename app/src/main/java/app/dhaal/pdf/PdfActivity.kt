@@ -34,6 +34,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import app.dhaal.DhaalApp
 import app.dhaal.MainActivity
+import app.dhaal.Windows
 import app.dhaal.download.MediaTypes
 import app.dhaal.download.StoreTarget
 import app.dhaal.media.ReadAloud
@@ -94,12 +95,17 @@ class PdfActivity : ComponentActivity(), Reads {
     var version by mutableStateOf<PdfVersion?>(null)
         private set
     private val history = mutableStateListOf<PdfVersion>()
-    val canUndo get() = history.isNotEmpty()
+    /** Boxes of the PDF's own form that were filled in on the page as it is now: Undo takes back one at a time. */
+    private var typed by mutableIntStateOf(0)
+    /** Some of that is not in the file yet; [settled] puts it there. */
+    private var filled by mutableStateOf(false)
+    /** The file the page was given; what is filled in sits on top of it. */
+    private var loaded: File? = null
+    /** The versions that also exist outside Dhaal: the one that was opened, and those that were saved. */
+    private var safe by mutableStateOf(emptySet<String>())
     /** Changed since it was opened or last saved. */
-    var unsaved by mutableStateOf(false)
-        private set
-    /** Something was typed or ticked in the PDF's own form; [settled] puts it in the file. */
-    private var filled = false
+    val unsaved get() = version?.let { filled || it.file.name !in safe } == true
+    val canUndo get() = typed > 0 || history.isNotEmpty()
     /** The highlight or note that was tapped. */
     var note by mutableStateOf<PdfNote?>(null)
     var name by mutableStateOf("")
@@ -128,6 +134,11 @@ class PdfActivity : ComponentActivity(), Reads {
     var night by mutableStateOf(false)
         private set
     private var triedPassword: String? = null
+    /** Where the document came from, when another app or the downloads list gave it. */
+    private var from: Uri? = null
+    /** Something else was in front since this screen opened: what is behind it is no longer sure. */
+    private var wentAway = false
+    private var leaving = false
 
     private val openPdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { openUri(it) } }
     private val openMore = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) join(it) }
@@ -148,8 +159,8 @@ class PdfActivity : ComponentActivity(), Reads {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
         private = intent.getBooleanExtra(EXTRA_PRIVATE, false)
-        rid = savedInstanceState?.getString("rid") ?: ((if (private) PRIVATE_DIR else "pdf-") + System.nanoTime().toString(36))
-        if (savedInstanceState != null) dir.setLastModified(System.currentTimeMillis()) // in use again: [tidy] leaves it
+        rid = savedInstanceState?.getString("rid") ?: intent.getStringExtra(EXTRA_DRAFT) ?: newId(private)
+        if (state.exists()) dir.setLastModified(System.currentTimeMillis()) // in use again: [tidy] leaves it
         if (private) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         session = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(private).allowJavascript(true).build())
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
@@ -174,36 +185,74 @@ class PdfActivity : ComponentActivity(), Reads {
             // The paper is white or black; the bars around it are Dhaal's dark ones in every theme but Light.
             DhaalTheme(p.theme, private) { PdfScreen(this) }
         }
-        if (savedInstanceState == null || !restore(savedInstanceState)) handle(intent)
+        if (!restore()) {
+            // A private document's copies are gone once the app was closed.
+            if (private && savedInstanceState != null) finish() else handle(intent)
+        }
     }
 
-    // Android may end the app behind another one: the document, its changes and the page come back.
-    // Never the password: that is asked again.
+    // Android may end the app behind another one, and people swipe apps away: the document, its
+    // changes and the page come back. What that needs is kept next to the working copies, but never
+    // the password: that is asked again.
+    private val state get() = File(dir, STATE)
+
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putString("rid", rid)
-        val v = version ?: return
-        out.putStringArrayList("files", ArrayList((history + v).map { it.file.absolutePath }))
-        out.putString("name", name); out.putInt("page", page); out.putBoolean("unsaved", unsaved)
     }
 
-    private fun restore(b: Bundle): Boolean {
-        val files = b.getStringArrayList("files")?.map(::File)?.filter { it.isFile }.orEmpty()
+    private fun keepState() {
+        val v = version ?: return
+        val s = JSONObject().put("files", org.json.JSONArray((history + v).map { it.file.name })).put("name", name).put("page", page).put("unsaved", unsaved)
+            .put("safe", org.json.JSONArray(safe)).put("place", place ?: "").put("task", taskId).put("from", from?.toString() ?: "")
+        runCatching { File(dir, "$STATE.new").let { it.writeText(s.toString()); it.renameTo(state) } }
+    }
+
+    private fun restore(): Boolean {
+        val s = runCatching { JSONObject(state.readText()) }.getOrNull() ?: return false
+        val files = s.getJSONArray("files").let { a -> List(a.length()) { File(dir, a.getString(it)) } }.filter { it.isFile }
         if (files.isEmpty()) return false
         history.clear(); history += files.dropLast(1).map { PdfVersion(it, null) }
-        name = b.getString("name").orEmpty(); unsaved = b.getBoolean("unsaved")
-        show(PdfVersion(files.last(), null), at = b.getInt("page"))
+        name = s.optString("name"); from = s.optString("from").ifEmpty { null }?.let(Uri::parse); place = s.optString("place").ifEmpty { null }
+        safe = s.optJSONArray("safe")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty().toSet()
+        show(PdfVersion(files.last(), null), at = s.optInt("page"))
         return true
     }
 
+    override fun onStop() {
+        super.onStop()
+        wentAway = true
+        if (isFinishing) return
+        keepState()
+        // What was typed in a form is still only on the page.
+        if (filled && busy == null) lifecycleScope.launch { runCatching { withContext(Dispatchers.IO) { settled() }; keepState() } }
+    }
+
+    override fun finish() {
+        leaving = true
+        super.finish()
+        if (wentAway && intent.getBooleanExtra(Windows.INSIDE, false)) Windows.toBrowser(this)
+    }
+
+    /** The same document again only comes to the front; another one gets a window of its own. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handle(intent)
+        when {
+            version == null && busy == null -> handle(intent)
+            from != null && from == sent(intent) -> Unit
+            else -> startActivity(Intent(intent).setClass(this, PdfActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
+        }
+    }
+
+    /** The file another app sent, or null. */
+    private fun sent(i: Intent): Uri? {
+        @Suppress("DEPRECATION") val uri = i.data ?: i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        return uri?.takeIf { it.scheme != SCHEME }
     }
 
     private fun handle(i: Intent) {
         val path = i.getStringExtra(EXTRA_FILE)
-        @Suppress("DEPRECATION") val uri = i.data ?: i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        val uri = sent(i)
         when {
             path != null && File(path).isFile -> adopt(i.getStringExtra(EXTRA_NAME) ?: File(path).name) { out -> File(path).let { f -> f.copyTo(out, true); f.delete() } }
             uri != null -> openUri(uri)
@@ -215,7 +264,7 @@ class PdfActivity : ComponentActivity(), Reads {
     fun chooseMore() = openMore.launch(arrayOf("application/pdf"))
     fun choosePhotos() = pickPhotos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
-    private fun openUri(uri: Uri) = adopt(nameOf(uri)) { out -> copy(uri, out) }
+    private fun openUri(uri: Uri) = adopt(nameOf(uri), from = uri) { out -> copy(uri, out) }
 
     private fun copy(uri: Uri, out: File) {
         (contentResolver.openInputStream(uri) ?: throw PdfProblem("This file can't be read.")).use { i -> out.outputStream().use { i.copyTo(it) } }
@@ -226,7 +275,7 @@ class PdfActivity : ComponentActivity(), Reads {
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
 
     /** Takes in a new document, written by [fill]; whatever was open is left behind. */
-    private fun adopt(title: String, made: Boolean = false, fill: suspend (File) -> Unit) = work(if (made) "Making the PDF…" else "Opening…") {
+    private fun adopt(title: String, made: Boolean = false, from: Uri? = null, fill: suspend (File) -> Unit) = work(if (made) "Making the PDF…" else "Opening…") {
         val f = temp()
         try { fill(f) } catch (e: Exception) {
             if (made || e is PdfProblem) throw e
@@ -236,8 +285,11 @@ class PdfActivity : ComponentActivity(), Reads {
         withContext(Dispatchers.Main) {
             name = title.removeSuffix(".pdf").removeSuffix(".PDF").ifBlank { "Document" }
             stopReading()
-            history.clear(); filled = false; unsaved = made // one Dhaal just made exists nowhere else yet
-            show(PdfVersion(f, null), at = if (private) 0 else places.getInt(placeKey(f), 0))
+            this@PdfActivity.from = from
+            history.clear()
+            safe = if (made) emptySet() else setOf(f.name) // one Dhaal just made exists nowhere else yet
+            place = if (made || private) null else placeKey(f)
+            show(PdfVersion(f, null), at = place?.let { places.getInt(it, 0) } ?: 0)
         }
     }
 
@@ -251,7 +303,11 @@ class PdfActivity : ComponentActivity(), Reads {
     /** Puts [v] on the screen at page [at]. */
     private fun show(v: PdfVersion, at: Int = page) {
         version = v
+        loaded?.let { l -> if (l != v.file && history.none { it.file == l }) l.delete() }
+        loaded = v.file; typed = 0; filled = false
+        Windows.name(this, if (private) "Private PDF" else name)
         page = at; pages = 0; selected = 0; found = null; passwordAsk = null; triedPassword = null; note = null
+        keepState()
         sendFile()
     }
 
@@ -292,7 +348,13 @@ class PdfActivity : ComponentActivity(), Reads {
             }
             "pdf.page" -> { page = m.optInt("page"); remember() }
             "pdf.tap" -> bars = !bars
-            "pdf.filled" -> { filled = true; unsaved = true }
+            "pdf.filled" -> {
+                typed = m.optInt("steps")
+                filled = typed > 0
+                // All taken back: the document is the file the page was given.
+                val was = loaded
+                if (typed == 0 && was != null && version?.file != was) { version?.file?.delete(); version = version?.copy(file = was) }
+            }
             "pdf.note" -> {
                 val o = JSONObject(m.optString("json")); val r = o.getJSONArray("rect")
                 note = PdfNote(m.optInt("page"), o.optString("kind"), FloatArray(4) { r.getDouble(it).toFloat() }, o.optString("text").trim(), o.optString("by").trim())
@@ -339,8 +401,12 @@ class PdfActivity : ComponentActivity(), Reads {
                 } while (++i < m.optInt("n"))
             }
         } catch (e: Throwable) { filled = true; out.delete(); throw e } finally { parts.remove(id) }
-        // The page on the screen already shows it: nothing to load again.
-        return withContext(Dispatchers.Main) { keep(v); PdfVersion(out, v.password).also { version = it } }
+        // The page on the screen already shows it: nothing to load again. It takes the place of the version
+        // it was made from, so that Undo never takes back a whole form at once.
+        return withContext(Dispatchers.Main) {
+            if (v.file != loaded) v.file.delete()
+            PdfVersion(out, v.password).also { version = it }
+        }
     }
 
     /** Panels that work on a picture of the page open with what was filled in on it. */
@@ -364,13 +430,8 @@ class PdfActivity : ComponentActivity(), Reads {
     /** Where you were in each document, by its size and first bytes; never for a private tab's. */
     private val places get() = getSharedPreferences("pdf_places", MODE_PRIVATE)
     private fun placeKey(f: File) = "${f.length()}-" + f.inputStream().use { i -> ByteArray(2048).let { b -> b.copyOf(i.read(b).coerceAtLeast(0)).contentHashCode() } }
-    private var placeFor: Pair<File, String>? = null
-    private fun remember() {
-        val f = (history.firstOrNull() ?: version)?.file ?: return
-        if (private || pages == 0) return
-        val key = placeFor?.takeIf { it.first == f }?.second ?: runCatching { placeKey(f) }.getOrNull()?.also { placeFor = f to it } ?: return
-        places.edit().putInt(key, page).apply()
-    }
+    private var place: String? = null
+    private fun remember() { place?.let { if (pages > 0) places.edit().putInt(it, page).apply() } }
 
     // ---- the tools -------------------------------------------------------------------------------------
     /** Runs [block] in the background with [label] on the screen; what goes wrong is said in words. */
@@ -403,7 +464,6 @@ class PdfActivity : ComponentActivity(), Reads {
             tool(v, out)
             withContext(Dispatchers.Main) {
                 keep(v)
-                unsaved = true
                 show(PdfVersion(out, password(v.password)), at ?: page)
             }
         }
@@ -416,11 +476,10 @@ class PdfActivity : ComponentActivity(), Reads {
     }
 
     fun undo() {
+        if (typed > 0) { toPage("pdf.unfill"); return }
         val last = history.removeLastOrNull() ?: return
         stopReading()
-        filled = false
         version?.file?.delete()
-        unsaved = history.isNotEmpty()
         show(last)
     }
 
@@ -587,7 +646,7 @@ class PdfActivity : ComponentActivity(), Reads {
         work("Saving…") {
             val v = settled() ?: return@work
             (contentResolver.openOutputStream(uri, "wt") ?: throw PdfProblem("Couldn't save there.")).use { o -> v.file.inputStream().use { it.copyTo(o) } }
-            withContext(Dispatchers.Main) { unsaved = false }
+            withContext(Dispatchers.Main) { safe = safe + v.file.name; keepState() }
             toast("Saved")
         }
     }
@@ -744,11 +803,30 @@ class PdfActivity : ComponentActivity(), Reads {
         voice?.shutdown()
         ReaderLink.unregister(rid)
         runCatching { session.close() }
-        if (isFinishing) dir.deleteRecursively()
+        // Swiped away with changes that were not saved: they wait on the PDF start screen.
+        if (leaving || (isFinishing && (private || !unsaved))) dir.deleteRecursively()
         super.onDestroy()
     }
 
+    /** Changes to a PDF that were never saved: Dhaal was swiped away, or the phone closed it. */
+    class Draft(val id: String, val name: String, val at: Long, val task: Int)
+
+    fun drafts(): List<Draft> = File(cacheDir, "pdf").listFiles().orEmpty().filter { it.name != rid && !it.name.startsWith(PRIVATE_DIR) }.mapNotNull { d ->
+        val s = runCatching { JSONObject(File(d, STATE).readText()) }.getOrNull()?.takeIf { it.optBoolean("unsaved") } ?: return@mapNotNull null
+        Draft(d.name, s.optString("name"), File(d, STATE).lastModified(), s.optInt("task", -1))
+    }.sortedByDescending { it.at }
+
+    fun open(d: Draft) {
+        if (!Windows.show(this, d.task)) startActivity(inside(this, d.id).putExtra(EXTRA_DRAFT, d.id))
+        leaving = true
+        super.finish() // not on to the browser: the draft is in front now
+    }
+    fun forget(d: Draft) { File(cacheDir, "pdf/${d.id}").deleteRecursively() }
+
     companion object {
+        private const val STATE = "state.json"
+        private const val SCHEME = "dhaal-pdf"
+        private const val EXTRA_DRAFT = "app.dhaal.pdf.DRAFT"
         private const val EXTRA_FILE = "app.dhaal.pdf.FILE"
         private const val EXTRA_NAME = "app.dhaal.pdf.NAME"
         private const val EXTRA_PRIVATE = "app.dhaal.pdf.PRIVATE"
@@ -757,22 +835,29 @@ class PdfActivity : ComponentActivity(), Reads {
         private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         private val INDIAN = setOf("hi", "bn", "pa", "gu", "or", "ta", "te", "kn", "ml", "mr", "ur", "as", "ne", "sa")
 
-        /** Working copies nobody will come back to: a private tab's at once, others after two days. Off the main thread. */
+        /** Copies nobody will come back to: a private tab's at once, others after some days, unsaved changes after a month. Off the main thread. */
         fun tidy(context: Context) {
-            val old = System.currentTimeMillis() - 2 * 86_400_000L
-            for (d in listOf("pdf", "shared", "uploads")) File(context.cacheDir, d).listFiles()?.forEach { if (it.name.startsWith(PRIVATE_DIR) || it.lastModified() < old) it.deleteRecursively() }
+            val now = System.currentTimeMillis()
+            for ((folder, days) in listOf("pdf" to 7, "articles" to 7, "shared" to 2, "uploads" to 2)) File(context.cacheDir, folder).listFiles()?.forEach { f ->
+                val unsaved = runCatching { JSONObject(File(f, STATE).readText()).optBoolean("unsaved") }.getOrDefault(false)
+                if (f.name.startsWith(PRIVATE_DIR) || f.lastModified() < now - (if (unsaved) 30 else days) * 86_400_000L) f.deleteRecursively()
+            }
         }
 
+        private fun newId(private: Boolean) = (if (private) PRIVATE_DIR else "pdf-") + System.nanoTime().toString(36)
+
+        /** A window for a document opened inside Dhaal; [id] tells it from the others. */
+        private fun inside(context: Context, id: String) =
+            Intent(context, PdfActivity::class.java).setData(Uri.fromParts(SCHEME, id, null)).putExtra(Windows.INSIDE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
         /** The PDF tools with nothing open: open one, join some, or make one from photos. */
-        fun open(context: Context) = context.startActivity(Intent(context, PdfActivity::class.java))
+        fun open(context: Context) = context.startActivity(inside(context, "start"))
 
         /** A PDF another part of Dhaal fetched into its cache; the screen takes the file over. */
         fun open(context: Context, file: File, name: String, private: Boolean) = context.startActivity(
-            Intent(context, PdfActivity::class.java).putExtra(EXTRA_FILE, file.absolutePath).putExtra(EXTRA_NAME, name).putExtra(EXTRA_PRIVATE, private),
+            inside(context, newId(private)).putExtra(EXTRA_FILE, file.absolutePath).putExtra(EXTRA_NAME, name).putExtra(EXTRA_PRIVATE, private),
         )
 
-        fun open(context: Context, uri: Uri) = context.startActivity(
-            Intent(context, PdfActivity::class.java).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        fun open(context: Context, uri: Uri) = context.startActivity(inside(context, "").setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 }

@@ -126,6 +126,13 @@ class PageView {
             if (box && name && !box.ariaLabel) box.ariaLabel = a.radioButton && a.buttonValue ? `${name}: ${a.buttonValue}` : name
         }
     }
+    /** The boxes again, with what is kept for them now. */
+    async reform() {
+        const old = this.el.querySelector('.annotationLayer')
+        if (!old) return
+        await this.forms(this.page, this.page.getViewport({ scale: this.scale }))
+        old.remove()
+    }
     /** The highlight, line, drawing or note at a point of the screen, or null. */
     noteAt(x, y) {
         const box = this.el.getBoundingClientRect()
@@ -303,7 +310,7 @@ async function open(data) {
     old?.destroy()
     found = []; foundAt = -1; texts = []; current = -1; saying = null
     paintHits()
-    pdf.annotationStorage.onSetModified = () => send({ type: 'pdf.filled' })
+    watchForm(pdf.annotationStorage)
     lastWidth = document.documentElement.clientWidth
     zoom = 1
     const first = (await pdf.getPage(1)).getViewport({ scale: 1 })
@@ -510,7 +517,38 @@ async function say(n) {
     if (!box || box.top < 40 || box.bottom > innerHeight - 40) await bring(s, () => saying === s)
 }
 
-// ---- a filled-in form as a file ----------------------------------------------------------------------
+// ---- filling in a form --------------------------------------------------------------------------------
+/** Every box that was typed in or ticked, the last one last, with what it held before: Undo takes back one at a time. */
+let steps = [], writing = null
+document.addEventListener('focusout', () => { writing = null })
+const tellSteps = () => send({ type: 'pdf.filled', steps: steps.length })
+function watchForm(store) {
+    steps = []; writing = null
+    store.onSetModified = tellSteps
+    const set = store.setValue
+    store.setValue = function (key, value) {
+        // pdf.js writes here while it draws, too: only what a person types or ticks is a step.
+        const e = globalThis.event
+        if (e?.type === 'input' || e?.type === 'change') {
+            const more = writing?.event === e || (writing?.box === e.target && e.target.matches('textarea, input:not([type=checkbox], [type=radio])'))
+            if (!more) { steps.push(writing = { box: e.target, before: new Map() }); tellSteps() }
+            writing.event = e
+            if (!writing.before.has(key)) { const had = store.getRawValue(key); writing.before.set(key, had ? { ...had } : null) }
+        }
+        return set.call(this, key, value)
+    }
+}
+async function unfill() {
+    const last = steps.pop()
+    if (!last) return
+    document.activeElement?.blur?.() // taking a box away with the cursor in it makes the keyboard come and go
+    writing = null
+    const store = pdf.annotationStorage
+    for (const [key, had] of last.before) { store.remove(key); if (had) store.setValue(key, had) }
+    tellSteps()
+    await Promise.all(views.map(v => v.reform()))
+}
+/** The form as a file. */
 async function filledFile(id) {
     const bytes = await pdf.saveDocument()
     pdf.annotationStorage.resetModified() // so the next letter typed is a change again
@@ -604,6 +642,7 @@ const H = {
     'pdf.outline?': m => answer(m, 'pdf.outline', async () => ({ rows: await outline() })),
     'pdf.sentences?': m => answer(m, 'pdf.sentences', () => sentences(m.page)),
     'pdf.say': m => say(m.n),
+    'pdf.unfill': () => unfill(),
     'pdf.filled?': m => filledFile(m.id).catch(e => send({ type: 'pdf.saved', id: m.id, n: 0, i: 0, data: '', why: String(e?.message || e) })),
 }
 /** GeckoView drops a message that has a list inside a list without a word, so answers go as text. */

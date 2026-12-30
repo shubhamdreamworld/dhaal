@@ -55,6 +55,7 @@ import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
@@ -80,6 +81,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,6 +108,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dhaal.ui.DhaalSheet
 import app.dhaal.ui.GeckoPage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class Panel { None, Tools, Contents, GoTo, Mark, Password, Watermark, Split, Pages, Write, Sign, Ask, Leave, Another }
 
@@ -204,7 +208,40 @@ private fun Start(a: PdfActivity) {
         StartTile(Icons.Rounded.FileOpen, "Open a PDF", "Read, select, search, sign and change it", main = true, a::choosePdf)
         StartTile(Icons.Rounded.PhotoLibrary, "Photos to PDF", "One photo on each page", main = false, a::choosePhotos)
         StartTile(Icons.AutoMirrored.Rounded.MergeType, "Join PDFs", "Several files into one", main = false, a::chooseMore)
+        Drafts(a)
         Text("Everything happens on your phone. Your files are never uploaded.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(6.dp))
+    }
+}
+
+/** Changes that were never saved because Dhaal was closed: nothing you did is lost. */
+@Composable
+private fun Drafts(a: PdfActivity) {
+    val scheme = MaterialTheme.colorScheme
+    val drafts = remember { mutableStateListOf<PdfActivity.Draft>() }
+    LaunchedEffect(Unit) { val found = withContext(Dispatchers.IO) { a.drafts() }; drafts.clear(); drafts += found }
+    if (drafts.isEmpty()) return
+    var throwAway by remember { mutableStateOf<PdfActivity.Draft?>(null) }
+    Text("Not saved yet", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 6.dp, top = 12.dp).semantics { heading() })
+    for (d in drafts) Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHigh).clickable(onClickLabel = "Go on with it", role = Role.Button) { a.open(d) }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.PictureAsPdf, null, tint = scheme.primary)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(d.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val now = System.currentTimeMillis()
+            Text(if (now - d.at < 60_000) "Changed just now" else "Changed " + android.text.format.DateUtils.getRelativeTimeSpanString(d.at, now, 0L), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+        IconButton(onClick = { throwAway = d }) { Icon(Icons.Rounded.Close, "Throw the changes to ${d.name} away") }
+    }
+    throwAway?.let { d ->
+        AlertDialog(
+            onDismissRequest = { throwAway = null },
+            title = { Text("Throw these changes away?") }, text = { Text("What you changed in “${d.name}” can't be brought back.") },
+            confirmButton = { TextButton(onClick = { a.forget(d); drafts -= d; throwAway = null }) { Text("Throw away") } },
+            dismissButton = { TextButton(onClick = { throwAway = null }) { Text("Keep") } },
+        )
     }
 }
 

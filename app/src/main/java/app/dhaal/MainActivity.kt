@@ -72,7 +72,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleIntent(intent)
+        if (savedInstanceState == null) arrive(intent)
         (application as DhaalApp).runtime.activityDelegate = GeckoRuntime.ActivityDelegate { ask ->
             GeckoResult<Intent>().also { engineWaits = it; forEngine.launch(androidx.activity.result.IntentSenderRequest.Builder(ask.intentSender).build()) }
         }
@@ -174,7 +174,11 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIntent(intent)
+        arrive(intent)
+    }
+
+    private fun arrive(intent: Intent) {
+        if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) Windows.fromIcon(this) else handleIntent(intent)
     }
 
     /** Links from other apps, shared text, and web searches open in a new tab. */
