@@ -1,6 +1,6 @@
 # Dhaal — work log (handoff notes)
 
-Last updated: 2026-11-26 night (see "26 Nov 2026 — 0.2.2 and 0.2.3" just below). Before that: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so another agent or Claude account can continue.
+Last updated: 2026-11-26 night (see "26 Nov 2026 — 0.2.2 and 0.2.3" just below). Before that: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so someone else can continue.
 Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
 
 ## 31 Dec 2026 — 0.3.0: new design, new signing key

@@ -121,7 +121,7 @@ Shields defaults · Search engine · Address bar position (bottom/top) · Theme 
 
 ## 5. Objectives and current status
 
-Status reviewed against the Kotlin app source and README on 22 Oct 2026. “Implemented” means there is an implementation in the repository; it does not mean the end-to-end acceptance test has passed. No separate Claude handoff or objective checklist was found, so this tracker reconciles the existing roadmap with the current code. Keep this section current as work lands.
+Status reviewed against the Kotlin app source and README on 22 Oct 2026. “Implemented” means there is an implementation in the repository; it does not mean the end-to-end acceptance test has passed. No separate handoff or objective checklist was found, so this tracker reconciles the existing roadmap with the current code. Keep this section current as work lands.
 
 ### Completed implementation
 
