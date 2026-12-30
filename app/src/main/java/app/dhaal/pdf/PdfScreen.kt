@@ -98,6 +98,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +107,7 @@ import androidx.compose.ui.unit.dp
 import app.dhaal.ui.DhaalSheet
 import app.dhaal.ui.GeckoPage
 
-private enum class Panel { None, Tools, Contents, GoTo, Mark, Password, Watermark, Split, Pages, Write, Sign, Ask, Leave }
+private enum class Panel { None, Tools, Contents, GoTo, Mark, Password, Watermark, Split, Pages, Write, Sign, Ask, Leave, Another }
 
 /** Everything over and around the paper. One bar, like the browser's: its coloured button follows what you do. */
 @Composable
@@ -123,6 +125,8 @@ fun PdfScreen(a: PdfActivity) {
             else -> a.finish()
         }
     }
+    // The bar with Copy floats over everything: it goes when a tool opens. Only marking needs the selected words.
+    LaunchedEffect(panel) { if (panel != Panel.None && panel != Panel.Mark) a.unselect() }
     // A Surface, not a Box: it also gives text and icons their colour.
     Surface(Modifier.fillMaxSize(), color = scheme.background) {
         if (!open) Start(a) else Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
@@ -166,7 +170,19 @@ fun PdfScreen(a: PdfActivity) {
             confirmButton = { TextButton(onClick = { panel = Panel.None; a.save() }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { a.finish() }) { Text("Leave") } },
         )
+        Panel.Another -> AlertDialog(
+            onDismissRequest = { panel = Panel.None },
+            title = { Text("Save your changes first?") }, text = { Text("Your changes to this PDF haven't been saved. Opening another one leaves them behind.") },
+            confirmButton = { TextButton(onClick = { panel = Panel.None; a.save() }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { panel = Panel.None; a.choosePdf() }) { Text("Don't save") } },
+        )
         Panel.None -> Unit
+    }
+    a.fileAsk?.let { q ->
+        AskDialog(
+            "“${q.name}” is locked", "Its password", "Join it", secret = true, onDismiss = { q.answer.complete(null) }, key = q,
+            note = if (q.wrong) "That password doesn't open it. Try again." else null,
+        ) { q.answer.complete(it) }
     }
     a.passwordAsk?.let { wrong ->
         AskDialog("This PDF is locked", "Password", "Open", secret = true, onDismiss = { a.finish() }, note = if (wrong) "That password doesn't open it. Try again." else null, key = wrong) { a.unlock(it) }
@@ -346,7 +362,7 @@ private fun ToolsPanel(a: PdfActivity, onDismiss: () -> Unit, onOpen: (Panel) ->
             Triple(Icons.Rounded.Save, "Save a copy", run(a::save)),
             Triple(Icons.Rounded.Share, "Share", run(a::share)),
             Triple(Icons.Rounded.Print, "Print", run(a::print)),
-            Triple(Icons.Rounded.FileOpen, "Open another", run(a::choosePdf)),
+            Triple(Icons.Rounded.FileOpen, "Open another") { if (a.unsaved) onOpen(Panel.Another) else run(a::choosePdf)() },
         ),
     )
     Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -437,22 +453,25 @@ internal fun AskDialog(
     title: String, label: String, action: String, onDismiss: () -> Unit, note: String? = null, number: Boolean = false, secret: Boolean = false, key: Any? = null,
     start: String = "", hints: List<String> = emptyList(), lines: Int = 1, other: Pair<String, () -> Unit>? = null, onDone: (String) -> Unit,
 ) {
-    var text by remember(key) { mutableStateOf(start) }
+    var field by remember(key) { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
+    val text = field.text
     var shown by remember { mutableStateOf(false) }
     val done = { if (text.isNotBlank()) onDone(text) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } } // the keyboard is up at once
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 note?.let { Text(it) }
                 OutlinedTextField(
-                    text, { text = if (number) it.filter(Char::isDigit).take(5) else it }, singleLine = lines == 1, maxLines = lines, label = { Text(label) },
+                    field, { field = if (number) it.copy(it.text.filter(Char::isDigit).take(5)) else it }, modifier = Modifier.focusRequester(focus), singleLine = lines == 1, maxLines = lines, label = { Text(label) },
                     visualTransformation = if (secret && !shown) PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else if (secret) KeyboardType.Password else KeyboardType.Text, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default),
                     keyboardActions = KeyboardActions(onDone = { done() }),
                     trailingIcon = if (secret) ({ TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") } }) else null,
                 )
-                if (hints.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { hints.forEach { h -> AssistChip(onClick = { text = h }, label = { Text(h) }, modifier = Modifier.heightIn(min = 48.dp)) } }
+                if (hints.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { hints.forEach { h -> AssistChip(onClick = { field = TextFieldValue(h, TextRange(h.length)) }, label = { Text(h) }, modifier = Modifier.heightIn(min = 48.dp)) } }
             }
         },
         confirmButton = { TextButton(onClick = done, enabled = text.isNotBlank()) { Text(action) } },

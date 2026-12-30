@@ -39,6 +39,7 @@ import app.dhaal.download.StoreTarget
 import app.dhaal.media.ReadAloud
 import app.dhaal.media.Reads
 import app.dhaal.reader.ReaderLink
+import app.dhaal.shareOut
 import app.dhaal.ui.DhaalTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import app.dhaal.reader.ReaderTts
@@ -117,6 +118,8 @@ class PdfActivity : ComponentActivity(), Reads {
     var passwordAsk by mutableStateOf<Boolean?>(null)
         private set
     var problem by mutableStateOf<String?>(null)
+    /** The ink of a signature found in a photo, while the signature panel is open. */
+    var inkPhoto by mutableStateOf<Bitmap?>(null)
     /** What the PDF's form asks: a list to choose from, a date. */
     val questions = mutableStateListOf<app.dhaal.browser.PendingPrompt>()
     var bars by mutableStateOf(true)
@@ -129,6 +132,7 @@ class PdfActivity : ComponentActivity(), Reads {
     private val openPdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { openUri(it) } }
     private val openMore = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) join(it) }
     private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(100)) { if (it.isNotEmpty()) photosToPdf(it) }
+    private val pickSignature = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::findSignature) }
     private val saveAs = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let(::writeTo) }
     private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { it?.let(::writeText) }
     private var afterPermission: (() -> Unit)? = null
@@ -222,9 +226,13 @@ class PdfActivity : ComponentActivity(), Reads {
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
 
     /** Takes in a new document, written by [fill]; whatever was open is left behind. */
-    private fun adopt(title: String, made: Boolean = false, fill: (File) -> Unit) = work(if (made) "Making the PDF…" else "Opening…") {
+    private fun adopt(title: String, made: Boolean = false, fill: suspend (File) -> Unit) = work(if (made) "Making the PDF…" else "Opening…") {
         val f = temp()
-        fill(f)
+        try { fill(f) } catch (e: Exception) {
+            if (made || e is PdfProblem) throw e
+            android.util.Log.w("Dhaal.pdf", "Opening failed", e)
+            throw PdfProblem("This file could not be opened. It may have been moved or deleted, or the app it is in doesn't let Dhaal read it.")
+        }
         withContext(Dispatchers.Main) {
             name = title.removeSuffix(".pdf").removeSuffix(".PDF").ifBlank { "Document" }
             stopReading()
@@ -339,6 +347,7 @@ class PdfActivity : ComponentActivity(), Reads {
     fun settle(then: () -> Unit) { if (!filled) then() else work("Keeping what you filled in…") { settled(); withContext(Dispatchers.Main) { then() } } }
 
     fun unlock(password: String) { triedPassword = password; passwordAsk = null; toPage("pdf.unlock", "password" to password) }
+    fun unselect() { if (selected > 0) toPage("pdf.unselect") }
     fun goTo(i: Int) { toPage("pdf.goto", "page" to i) }
     fun find(q: String) { if (q.isBlank()) found = null; toPage("pdf.find", "q" to q) }
     fun findNext(step: Int) { toPage("pdf.next", "step" to step) }
@@ -374,7 +383,7 @@ class PdfActivity : ComponentActivity(), Reads {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: PdfProblem) {
-                problem = e.message
+                problem = e.message?.ifEmpty { null }
             } catch (e: OutOfMemoryError) {
                 problem = "This document is too big for this phone to do that."
             } catch (e: Exception) {
@@ -385,7 +394,7 @@ class PdfActivity : ComponentActivity(), Reads {
     }
 
     /** A tool that makes a new version of the document. [password] when the new one has another. */
-    private fun change(label: String, at: Int? = null, password: (String?) -> String? = { it }, tool: (PdfVersion, File) -> Unit) {
+    private fun change(label: String, at: Int? = null, password: (String?) -> String? = { it }, tool: suspend (PdfVersion, File) -> Unit) {
         if (version == null) return
         stopReading()
         work(label) {
@@ -448,35 +457,60 @@ class PdfActivity : ComponentActivity(), Reads {
     fun keptSignature(): Bitmap? = if (private || !kept.isFile) null else android.graphics.BitmapFactory.decodeFile(kept.path)
     fun keepSignature(b: Bitmap?) { if (b == null) kept.delete() else kept.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
 
+    fun chooseSignature() = pickSignature.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    private fun findSignature(uri: Uri) = work("Finding your signature…") {
+        val b = PdfTools.readPhoto { contentResolver.openInputStream(uri) } ?: throw PdfProblem("This picture could not be read.")
+        val k = minOf(1f, 1400f / maxOf(b.width, b.height))
+        val small = Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true)
+        val px = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
+        val ink = inkOf(px, small.width, small.height, 0) ?: throw PdfProblem("No signature found in this picture. Use dark ink on plain white paper, with nothing else in the picture.")
+        inkPhoto = Bitmap.createBitmap(ink.px, ink.w, ink.h, Bitmap.Config.ARGB_8888)
+    }
+
+    /** One of the files to join is locked: it asks for that file's password. */
+    class FileAsk(val name: String, val wrong: Boolean) { val answer = kotlinx.coroutines.CompletableDeferred<String?>() }
+    var fileAsk by mutableStateOf<FileAsk?>(null)
+        private set
+
+    private suspend fun copies(uris: List<Uri>): List<Pair<File, String?>> = uris.map { u ->
+        val f = temp().also { copy(u, it) }
+        var password: String? = null
+        while (!PdfTools.opensWith(f, password)) {
+            val ask = FileAsk(nameOf(u), wrong = password != null)
+            withContext(Dispatchers.Main) { fileAsk = ask }
+            password = ask.answer.await()
+            withContext(Dispatchers.Main) { fileAsk = null }
+            if (password == null) throw PdfProblem("") // changed their mind
+        }
+        f to password
+    }
+
     private fun join(uris: List<Uri>) {
-        val v = version
-        if (v == null && uris.size < 2) { openUri(uris[0]); return }
-        val title = if (v == null) "Joined" else name
-        fun files(first: PdfVersion?) = listOfNotNull(first?.let { it.file to it.password }) + uris.map { u -> temp().also { copy(u, it) } to null }
+        if (version == null && uris.size < 2) { openUri(uris[0]); return }
         // Added to the open document, or a new one from the files chosen.
-        if (v != null) change("Joining…", password = { null }) { cur, out -> PdfTools.merge(files(cur), out) }
-        else adopt(title, made = true) { out -> PdfTools.merge(files(null), out) }
+        if (version != null) change("Joining…", at = pages) { v, out -> PdfTools.merge(listOf(v.file to v.password) + copies(uris), out, v.password) }
+        else adopt("Joined", made = true) { out -> PdfTools.merge(copies(uris), out) }
     }
 
     /** Photos as pages: after the open document's own, or a new document when nothing is open. */
     private fun photosToPdf(uris: List<Uri>) {
         fun make(out: File) = PdfTools.fromPhotos(uris.map { u -> { PdfTools.readPhoto { contentResolver.openInputStream(u) } } }, out)
         if (version == null) adopt("Photos", made = true) { make(it) }
-        else change("Adding photos…", at = pages, password = { null }) { v, out ->
+        else change("Adding photos…", at = pages) { v, out ->
             val f = temp()
             make(f)
-            PdfTools.merge(listOf(v.file to v.password, f to null), out)
+            PdfTools.merge(listOf(v.file to v.password, f to null), out, v.password)
             f.delete()
         }
     }
 
     /** A new file from some pages, saved next to the other downloads; the open document stays. */
-    fun extract(indexes: List<Int>) = withStorage {
+    fun extract(picks: List<PagePick>) = withStorage {
         work("Saving pages…") {
             val v = settled() ?: return@work
             val out = temp()
-            PdfTools.arrange(v.file, v.password, indexes.map { PagePick(it) }, out)
-            store(out, "$name (${indexes.size} pages).pdf", "application/pdf")
+            PdfTools.arrange(v.file, v.password, picks, out)
+            store(out, "$name (${if (picks.size == 1) "page ${picks[0].index + 1}" else "${picks.size} pages"}).pdf", "application/pdf")
             toast("Saved in Downloads/${StoreTarget.FOLDER}")
         }
     }
@@ -576,7 +610,7 @@ class PdfActivity : ComponentActivity(), Reads {
             withContext(Dispatchers.Main) {
                 val i = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 i.clipData = ClipData.newRawUri(null, uri)
-                startActivity(Intent.createChooser(i, null))
+                shareOut(i)
             }
         }
     }
@@ -699,7 +733,7 @@ class PdfActivity : ComponentActivity(), Reads {
         if (url.startsWith("http")) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, MainActivity::class.java))
     }
 
-    private fun toast(text: String) = runOnUiThread { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
+    internal fun toast(text: String) = runOnUiThread { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
 
     override fun onResume() { super.onResume(); session.setActive(true) }
     // While reading aloud the page keeps working: the next words come from it.

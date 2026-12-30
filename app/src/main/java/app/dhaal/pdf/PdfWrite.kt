@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,9 +20,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -70,7 +73,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class Nib(val label: String) { Pen("Pen"), Marker("Marker"), Words("Text") }
+private enum class Nib(val label: String) { Pen("Pen"), Marker("Marker"), Words("Text"), Eraser("Erase") }
 
 private val INKS = listOf("Black" to 0x202124, "Blue" to 0x1565C0, "Red" to 0xD32F2F, "Green" to 0x2E7D32)
 private val MARKER_INKS = listOf("Yellow" to 0xFFD54F, "Green" to 0x81C784, "Blue" to 0x64B5F6, "Pink" to 0xF48FB1)
@@ -88,6 +91,8 @@ fun WritePanel(a: PdfActivity, onClose: () -> Unit) {
     val page = remember { a.page }
     val paper by produceState<Bitmap?>(null, page) { value = a.thumbnail(page, 2200) }
     val items = remember { mutableStateListOf<Any>() } // PenLine and PageWords, in the order they were made
+    val past = remember { mutableStateListOf<List<Any>>() } // as it was before each change, for Undo
+    val changing = { past += items.toList(); if (past.size > 100) past.removeAt(0) }
     var nib by remember { mutableStateOf(Nib.Pen) }
     var ink by remember { mutableIntStateOf(INKS[0].second) }
     var size by remember { mutableIntStateOf(1) }
@@ -103,11 +108,12 @@ fun WritePanel(a: PdfActivity, onClose: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clipToBounds(), contentAlignment = Alignment.Center) {
             val p = paper
             if (p == null) Text("Opening the page…")
-            else Paper(p, items, nib, ink, size, onWords = { at -> newAt = at }, onEdit = { editing = it })
+            // Words that are tapped show their own colour and size, so changing the spelling changes nothing else.
+            else Paper(p, items, nib, ink, size, changing, onWords = { at -> newAt = at }, onEdit = { w -> editing = w; ink = w.rgb; size = LETTERS.indexOf(w.size).coerceAtLeast(0) })
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Nib.entries.forEach { n ->
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Nib.entries.forEach { n ->
                     FilterChip(
                         selected = nib == n, label = { Text(n.label) }, modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
@@ -117,18 +123,22 @@ fun WritePanel(a: PdfActivity, onClose: () -> Unit) {
                             nib = n
                         },
                     )
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { items.removeLastOrNull() }, enabled = items.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
+                } }
+                IconButton(onClick = { past.removeLastOrNull()?.let { items.clear(); items.addAll(it) } }, enabled = past.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            // The eraser needs no colour; the space stays, or the page would jump.
+            if (nib == Nib.Eraser) Spacer(Modifier.height(48.dp)) else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 (if (nib == Nib.Marker) MARKER_INKS else INKS).forEach { (name, rgb) -> Dot(name, ink == rgb, Color(0xFF000000 or rgb.toLong()), 28) { ink = rgb } }
                 Box(Modifier.size(1.dp, 28.dp).background(MaterialTheme.colorScheme.outlineVariant))
                 SIZES.forEachIndexed { i, name -> Dot(name, size == i, MaterialTheme.colorScheme.onSurface, 8 + 7 * i) { size = i } }
             }
             Text(
-                if (nib == Nib.Words) "Tap where the words go. Drag words to move them, tap them to change them." else "Draw with one finger. Two fingers zoom and move the page.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                when (nib) {
+                    Nib.Words -> "Tap where the words go. Drag words to move them, tap them to change them."
+                    Nib.Eraser -> "Rub over what you drew or wrote here to take it away."
+                    else -> "Draw with one finger. Two fingers zoom and move the page."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2,
             )
         }
     }
@@ -137,12 +147,14 @@ fun WritePanel(a: PdfActivity, onClose: () -> Unit) {
     newAt?.let { at ->
         AskDialog("Write on the page", "Words", "Add", lines = 4, hints = listOf(today, "✓"), onDismiss = { newAt = null }) { t ->
             // The tap is where the first letter stands; words begun near the right edge still fit.
+            changing()
             items += PageWords(t.trimEnd(), at.x.coerceIn(0f, 0.95f), (at.y - LETTERS[size] / 2).coerceIn(0f, 0.98f), LETTERS[size], ink)
             newAt = null
         }
     }
     editing?.let { w ->
-        AskDialog("Change the words", "Words", "Change", lines = 4, start = w.text, other = "Remove" to { items.remove(w); editing = null }, onDismiss = { editing = null }) { t ->
+        AskDialog("Change the words", "Words", "Change", lines = 4, start = w.text, other = "Remove" to { changing(); items.remove(w); editing = null }, onDismiss = { editing = null }) { t ->
+            changing()
             val i = items.indexOf(w); if (i >= 0) items[i] = w.copy(text = t.trimEnd(), rgb = ink, size = LETTERS[size])
             editing = null
         }
@@ -155,7 +167,7 @@ fun WritePanel(a: PdfActivity, onClose: () -> Unit) {
 
 /** A round choice, 48 dp to touch: a colour, or how thick. */
 @Composable
-private fun Dot(name: String, on: Boolean, color: Color, wide: Int, onClick: () -> Unit) = Box(
+internal fun Dot(name: String, on: Boolean, color: Color, wide: Int, onClick: () -> Unit) = Box(
     Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name; selected = on },
     contentAlignment = Alignment.Center,
 ) {
@@ -165,7 +177,7 @@ private fun Dot(name: String, on: Boolean, color: Color, wide: Int, onClick: () 
 }
 
 @Composable
-private fun Paper(p: Bitmap, items: MutableList<Any>, nib: Nib, ink: Int, size: Int, onWords: (Offset) -> Unit, onEdit: (PageWords) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Paper(p: Bitmap, items: MutableList<Any>, nib: Nib, ink: Int, size: Int, changing: () -> Unit, onWords: (Offset) -> Unit, onEdit: (PageWords) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val image = remember(p) { p.asImageBitmap() }
     val k = minOf(constraints.maxWidth.toFloat() / p.width, constraints.maxHeight.toFloat() / p.height)
     val pw = p.width * k; val ph = p.height * k
@@ -182,6 +194,14 @@ private fun Paper(p: Bitmap, items: MutableList<Any>, nib: Nib, ink: Int, size: 
         val near = 12f / ph
         o.x * pw in (w.x * pw - 24)..(w.x * pw + wide(w, ph) + 24) && o.y in (w.y - near)..(w.y + w.size * w.text.lines().size + near)
     }
+    /** Drawn lines and words under the finger at [o]. */
+    fun under(o: Offset): List<Any> = listOfNotNull(wordsAt(o)) + items.filterIsInstance<PenLine>().filter { l ->
+        val near = maxOf(l.width * pw / 2, 14f / zoom)
+        (0 until l.xy.size / 2).any { i ->
+            val j = minOf(i + 1, l.xy.size / 2 - 1)
+            apart(Offset(o.x * pw, o.y * ph), Offset(l.xy[2 * i] * pw, l.xy[2 * i + 1] * ph), Offset(l.xy[2 * j] * pw, l.xy[2 * j + 1] * ph)) <= near
+        }
+    }
     Canvas(
         Modifier.fillMaxSize().semantics { contentDescription = "The page"; onClick("Write in the middle of the page") { onWords(Offset(0.3f, 0.5f)); true } }
             .pointerInput(pw, ph) {
@@ -189,8 +209,15 @@ private fun Paper(p: Bitmap, items: MutableList<Any>, nib: Nib, ink: Int, size: 
                     val first = awaitFirstDown(requireUnconsumed = false)
                     val start = part(first.position)
                     var held = if (tool == Nib.Words) wordsAt(start) else null
-                    var zooming = false; var moved = false
-                    if (tool != Nib.Words) now = listOf(start)
+                    var zooming = false; var moved = false; var rubbed = false
+                    val draws = tool == Nib.Pen || tool == Nib.Marker
+                    if (draws) now = listOf(start)
+                    fun rub(at: Offset) {
+                        val gone = under(at)
+                        if (gone.isEmpty()) return
+                        if (!rubbed) { rubbed = true; changing() }
+                        items.removeAll(gone)
+                    }
                     do {
                         val e = awaitPointerEvent()
                         if (e.changes.count { it.pressed } > 1) {
@@ -205,13 +232,15 @@ private fun Paper(p: Bitmap, items: MutableList<Any>, nib: Nib, ink: Int, size: 
                             }
                         } else if (!zooming) {
                             val ch = e.changes.first { it.id == first.id || e.changes.size == 1 }
-                            if ((ch.position - first.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                            if (!moved && (ch.position - first.position).getDistance() > viewConfiguration.touchSlop) { moved = true; if (held != null) changing() }
                             val w = held
                             if (w != null && moved) {
                                 val d = Offset((ch.position.x - ch.previousPosition.x) / zoom / pw, (ch.position.y - ch.previousPosition.y) / zoom / ph)
                                 val i = items.indexOf(w)
                                 if (i >= 0) held = w.copy(x = (w.x + d.x).coerceIn(0f, 0.98f), y = (w.y + d.y).coerceIn(0f, 0.98f)).also { items[i] = it }
-                            } else if (w == null && tool != Nib.Words && ch.pressed) {
+                            } else if (tool == Nib.Eraser) {
+                                (ch.historical.map { it.position } + ch.position).forEach { rub(part(it)) }
+                            } else if (w == null && draws && ch.pressed) {
                                 // Every point the screen measured, not only the last of each frame: fast curves stay round.
                                 now = now + ch.historical.map { part(it.position) } + part(ch.position)
                             }
@@ -221,7 +250,8 @@ private fun Paper(p: Bitmap, items: MutableList<Any>, nib: Nib, ink: Int, size: 
                     if (!zooming) {
                         val w = held
                         when {
-                            tool != Nib.Words -> if (now.isNotEmpty()) items += line(now)
+                            draws -> if (now.isNotEmpty()) { changing(); items += line(now) }
+                            tool == Nib.Eraser -> Unit
                             moved -> Unit
                             w != null -> edit(w)
                             start.x in 0f..1f && start.y in 0f..1f -> words(start)
@@ -239,17 +269,24 @@ private fun Paper(p: Bitmap, items: MutableList<Any>, nib: Nib, ink: Int, size: 
     }
 }
 
+/** How far [p] is from the line between [a] and [b]. */
+private fun apart(p: Offset, a: Offset, b: Offset): Float {
+    val d = b - a; val long = d.getDistanceSquared()
+    val t = if (long == 0f) 0f else (((p.x - a.x) * d.x + (p.y - a.y) * d.y) / long).coerceIn(0f, 1f)
+    return (p - (a + d * t)).getDistance()
+}
+
 /** As [PdfTools.write] will draw it: curves through the middles of the steps. */
 private fun DrawScope.pen(l: PenLine, pw: Float, ph: Float) {
-    val n = l.xy.size / 2
-    fun x(i: Int) = l.xy[2 * i] * pw
-    fun y(i: Int) = l.xy[2 * i + 1] * ph
-    val path = Path().apply {
-        moveTo(x(0), y(0))
-        if (n == 1) lineTo(x(0) + 0.5f, y(0))
-        for (i in 1 until n) if (i == n - 1) quadraticTo(x(i), y(i), x(i), y(i)) else quadraticTo(x(i), y(i), (x(i) + x(i + 1)) / 2, (y(i) + y(i + 1)) / 2)
-    }
+    val path = curve(List(l.xy.size / 2) { i -> Offset(l.xy[2 * i] * pw, l.xy[2 * i + 1] * ph) })
     drawPath(path, Color(0xFF000000 or l.rgb.toLong()).copy(alpha = if (l.marker) 0.4f else 1f), style = Stroke(l.width * pw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** A line through the middles of the steps: round, not cornered. One place alone is a dot. */
+internal fun curve(l: List<Offset>) = Path().apply {
+    moveTo(l[0].x, l[0].y)
+    if (l.size == 1) lineTo(l[0].x + 0.5f, l[0].y)
+    for (i in 1 until l.size) if (i == l.lastIndex) quadraticTo(l[i].x, l[i].y, l[i].x, l[i].y) else quadraticTo(l[i].x, l[i].y, (l[i].x + l[i + 1].x) / 2, (l[i].y + l[i + 1].y) / 2)
 }
 
 private fun paint(w: PageWords, ph: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w.size * ph * 0.8f; color = 0xFF000000.toInt() or w.rgb }

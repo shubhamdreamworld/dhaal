@@ -23,6 +23,7 @@ import app.dhaal.MainActivity
 import app.dhaal.ai.AiState
 import app.dhaal.media.ReadAloud
 import app.dhaal.media.Reads
+import app.dhaal.shareText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -214,7 +215,7 @@ class ReaderActivity : ComponentActivity(), Reads {
             "copy" -> {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Book", m.optString("text")))
             }
-            "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.optString("text")), null))
+            "share" -> shareText(m.optString("text"))
             "openUrl" -> openInBrowser(m.optString("url"))
             "library" -> startActivity(Intent(this, LibraryActivity::class.java))
             "export" -> {

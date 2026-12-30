@@ -72,6 +72,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.dhaal.browser.PendingPrompt
+import app.dhaal.shareOut
 import kotlinx.coroutines.delay
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.DateTimePrompt
 import java.time.Instant
@@ -139,7 +140,7 @@ fun EnginePrompt(p: PendingPrompt, host: String, onFiles: (PendingPrompt.File) -
             val words = listOfNotNull(p.text?.takeIf { it.isNotBlank() }, p.uri?.takeIf { it.isNotBlank() }).joinToString("\n")
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)
             p.title?.takeIf { it.isNotBlank() }?.let { send.putExtra(Intent.EXTRA_SUBJECT, it).putExtra(Intent.EXTRA_TITLE, it) }
-            p.done(runCatching { context.startActivity(Intent.createChooser(send, null)) }.isSuccess)
+            p.done(context.shareOut(send))
             done()
         }
         is PendingPrompt.Popup -> PopupNote(p, done)

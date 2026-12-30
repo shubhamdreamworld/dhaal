@@ -115,6 +115,7 @@ import app.dhaal.ai.AiTask
 import app.dhaal.ai.DhaalAi
 import app.dhaal.ai.PageReader
 import app.dhaal.browser.Tab
+import app.dhaal.shareText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -339,7 +340,7 @@ fun AiSheet(
                         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dhaal AI", answer))
                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                     }, onShare = {
-                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, answer), null))
+                        context.shareText(answer)
                     }, onRedo = { lastTask?.let { run(it, lastQuestion) } })
                 } else {
                     Text(

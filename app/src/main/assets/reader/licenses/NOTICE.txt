@@ -19,6 +19,9 @@ pdf.js (PDF rendering, as vendored by foliate-js)
   Files:   lib/foliate/vendor/pdfjs/ (the two "sourceMappingURL" comment lines
            were removed because the .map files are not shipped; the cmaps and
            standard_fonts folders keep their own LICENSE files)
+  Changed: pdf.worker.mjs, in how a page's text is collected (joined letters keep
+           their width, and the spelling stored in the PDF is used); every change
+           is marked "Dhaal:" and listed at the top of the file
 
 zip.js (reading EPUB and CBZ archives, as vendored by foliate-js)
   Source:  https://www.npmjs.com/package/@zip.js/zip.js

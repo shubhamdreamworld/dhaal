@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import app.dhaal.pdf.PdfActivity
 import app.dhaal.DhaalApp
+import app.dhaal.shareOut
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -253,7 +254,7 @@ object Downloads {
         val uri = job.uri ?: return false
         val i = Intent(Intent.ACTION_SEND).setType(job.mime.ifEmpty { "*/*" }).putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return runCatching { context.startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        return context.shareOut(i)
     }
 
     private fun launch(job: SaveJob, block: suspend () -> Unit) {

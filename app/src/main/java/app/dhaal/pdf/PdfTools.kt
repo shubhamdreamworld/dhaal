@@ -32,7 +32,9 @@ import java.util.IdentityHashMap
 import kotlin.math.max
 
 /** Something about a PDF the user can act on; [message] is shown as it is. */
-class PdfProblem(message: String) : Exception(message)
+open class PdfProblem(message: String) : Exception(message)
+/** It opens only with a password, and [message] says whether the one that was tried was wrong. */
+class PdfLocked(message: String) : PdfProblem(message)
 
 /** One page of a new arrangement: which page of the document, and how much to turn it (0, 90, 180, 270). */
 data class PagePick(val index: Int, val turn: Int = 0)
@@ -62,7 +64,7 @@ object PdfTools {
         val doc = try {
             PDDocument.load(file, password.orEmpty(), MemoryUsageSetting.setupTempFileOnly())
         } catch (e: InvalidPasswordException) {
-            throw PdfProblem(if (password.isNullOrEmpty()) "This PDF is locked with a password." else "That password doesn't open this PDF.")
+            throw PdfLocked(if (password.isNullOrEmpty()) "This PDF is locked with a password." else "That password doesn't open this PDF.")
         } catch (e: java.io.IOException) {
             throw PdfProblem("This file is damaged or is not a PDF.")
         }
@@ -93,6 +95,7 @@ object PdfTools {
     }
 
     fun pageCount(file: File, password: String? = null): Int = open(file, password) { it.numberOfPages }
+    fun opensWith(file: File, password: String?): Boolean = try { open(file, password) { }; true } catch (e: PdfLocked) { false }
 
     /** The pages of [picks], in that order, turned as asked: reorders, rotates and deletes in one go. */
     fun arrange(file: File, password: String?, picks: List<PagePick>, out: File) = edit(file, password) { doc ->
@@ -117,8 +120,8 @@ object PdfTools {
         }
     }
 
-    /** [files] one after another (each with its password). The result has no password. */
-    fun merge(files: List<Pair<File, String?>>, out: File) {
+    /** [files] one after another (each with its password). The result is locked with [password], if one is given. */
+    fun merge(files: List<Pair<File, String?>>, out: File, password: String? = null) {
         if (files.size < 2) throw PdfProblem("Choose at least two PDFs to join.")
         PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { all ->
             val tool = PDFMergerUtility()
@@ -131,6 +134,7 @@ object PdfTools {
                     d.isAllSecurityToBeRemoved = true
                     tool.appendDocument(all, d)
                 }
+                if (!password.isNullOrEmpty()) protect(all, password)
                 all.save(out) // while the sources are open: their pages are read as they are written
             } finally { sources.forEach { runCatching { it.close() } } }
         }

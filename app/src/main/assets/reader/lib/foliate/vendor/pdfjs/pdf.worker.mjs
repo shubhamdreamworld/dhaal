@@ -23,6 +23,10 @@
 /**
  * pdfjsVersion = 5.5.207
  * pdfjsBuild = 527964698
+ *
+ * Changed for Dhaal in 2026 (each place says "Dhaal:"), in how a page's text is collected:
+ * - a joined letter (Hindi "pra", "shva") keeps its width; every place after it was wrong without this;
+ * - the spelling a PDF gives for its shapes (/ActualText) is used instead of the shapes' own letters.
  */
 /******/ // The require scope
 /******/ var __webpack_require__ = {};
@@ -19098,7 +19102,8 @@ function getUnicodeRangeFor(value, lastPosition = -1) {
   }
   return -1;
 }
-const SpecialCharRegExp = new RegExp("^(\\s)|(\\p{Mn})|(\\p{Cf})$", "u");
+// Dhaal: the second and third must be the whole string: "\u092a\u094d\u0930" holds a mark and is a wide letter all the same.
+const SpecialCharRegExp = new RegExp("^(\\s)|^(\\p{Mn})$|^(\\p{Cf})$", "u");
 const CategoryCache = new Map();
 function getCharUnicodeCategory(char) {
   const cachedCategory = CategoryCache.get(char);
@@ -36080,6 +36085,31 @@ class PartialEvaluator {
     const emptyGStateCache = new LocalGStateCache();
     const preprocessor = new EvaluatorPreprocessor(stream, xref, stateManager);
     let textState, currentTextState;
+    // Dhaal: the spelling the file gives for the shapes between BDC and EMC (/ActualText); null when it gives none.
+    let actualText = null;
+    function beginActualText(props) {
+      if (actualText) {
+        actualText.level++;
+        return;
+      }
+      if (props instanceof Name) {
+        const all = resources.get("Properties");
+        props = all instanceof Dict ? all.get(props.name) : null;
+      }
+      const text = props instanceof Dict ? props.get("ActualText") : null;
+      if (typeof text === "string") {
+        actualText = {
+          text: stringToPDFString(text),
+          said: false,
+          level: 0
+        };
+      }
+    }
+    function endActualText() {
+      if (actualText && actualText.level-- === 0) {
+        actualText = null;
+      }
+    }
     function pushWhitespace({
       width = 0,
       height = 0,
@@ -36182,7 +36212,8 @@ class PartialEvaluator {
       }
       const bidiResult = bidi(text, -1, textChunk.vertical);
       return {
-        str: bidiResult.str,
+        // Dhaal: /ActualText is in reading order already.
+        str: actualText ? text : bidiResult.str,
         dir: bidiResult.dir,
         width: Math.abs(textChunk.totalWidth),
         height: Math.abs(textChunk.totalHeight),
@@ -36291,6 +36322,15 @@ class PartialEvaluator {
       }
       const advanceX = (posX - lastPosX) / textContentItem.textAdvanceScale;
       const advanceY = posY - lastPosY;
+      // Dhaal: shapes that are spelt together are one piece, whatever lies between them.
+      if (actualText?.said) {
+        if (Math.abs(advanceY) > textContentItem.height) {
+          appendEOL();
+        } else if (textContentItem.initialized) {
+          textContentItem.width += advanceX;
+        }
+        return true;
+      }
       const textOrientation = Math.sign(textContentItem.width || textContentItem.totalWidth);
       if (advanceX < textOrientation * textContentItem.negativeSpaceMax) {
         if (Math.abs(advanceY) > 0.5 * textContentItem.height) {
@@ -36384,10 +36424,13 @@ class PartialEvaluator {
             charSpacing += -scaledDim;
             textState.translateTextMatrix(0, -charSpacing);
           }
-          saveLastChar(" ");
+          if (!actualText) {
+            saveLastChar(" ");
+          }
           continue;
         }
-        if (!category.isZeroWidthDiacritic && !compareWithLastPosition(scaledDim)) {
+        const isMark = category.isZeroWidthDiacritic || actualText?.said && !glyphWidth;
+        if (!isMark && !compareWithLastPosition(scaledDim)) {
           if (!font.vertical) {
             textState.translateTextMatrix(scaledDim * textState.textHScale, 0);
           } else {
@@ -36413,8 +36456,12 @@ class PartialEvaluator {
         if (scaledDim) {
           textChunk.prevTransform = getCurrentTextTransform();
         }
-        const glyphUnicode = glyph.unicode;
-        if (saveLastChar(glyphUnicode)) {
+        let glyphUnicode = glyph.unicode;
+        if (actualText) {
+          glyphUnicode = actualText.said ? "" : actualText.text;
+          actualText.said = true;
+        }
+        if (glyphUnicode && saveLastChar(glyphUnicode)) {
           textChunk.str.push(" ");
           intersector?.addExtraChar(" ");
         }
@@ -36770,6 +36817,7 @@ class PartialEvaluator {
             return;
           case OPS.beginMarkedContent:
             flushTextContentItem();
+            beginActualText(null);
             if (includeMarkedContent) {
               markedContentData.level++;
               textContent.items.push({
@@ -36780,6 +36828,7 @@ class PartialEvaluator {
             break;
           case OPS.beginMarkedContentProps:
             flushTextContentItem();
+            beginActualText(args[1]);
             if (includeMarkedContent) {
               markedContentData.level++;
               let mcid = null;
@@ -36795,6 +36844,7 @@ class PartialEvaluator {
             break;
           case OPS.endMarkedContent:
             flushTextContentItem();
+            endActualText();
             if (includeMarkedContent) {
               if (markedContentData.level === 0) {
                 break;

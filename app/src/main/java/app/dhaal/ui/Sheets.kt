@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import app.dhaal.browser.BrowserViewModel
 import app.dhaal.browser.PendingPrompt
 import app.dhaal.browser.Tab
+import app.dhaal.shareText
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
@@ -275,7 +276,7 @@ fun PromptHost(vm: BrowserViewModel, onPickFiles: (PendingPrompt.File) -> Unit) 
                     done()
                 }
                 MenuRow(Icons.Rounded.Share, "Share") {
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, target), null))
+                    context.shareText(target.orEmpty())
                     done()
                 }
                 // A long-pressed video or song: the Save sheet, with this one first.

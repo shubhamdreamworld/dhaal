@@ -82,7 +82,7 @@ class PageView {
         const viewport = page.getViewport({ scale: this.scale })
         const div = document.createElement('div')
         div.className = 'textLayer'
-        const layer = new lib.TextLayer({ textContentSource: await page.getTextContent(), container: div, viewport })
+        const layer = new lib.TextLayer({ textContentSource: await wordsOf(page), container: div, viewport })
         await layer.render()
         // Dragging past the last word would select the whole page without this (pdf.js's own viewer does the same).
         const end = document.createElement('div')
@@ -168,31 +168,42 @@ function sharpness(w, h) {
 let queued = 0
 function update() { if (!queued) queued = requestAnimationFrame(() => { queued = 0; drawNear() }) }
 let current = -1
+let asked = -1 // the page that was gone to or tapped: it counts until the paper is moved by hand
+let depth = 0 // how far down the current page the screen begins, as a part of it
 async function drawNear() {
     if (!views.length) return
-    const h = innerHeight, mid = h / 2
-    let best = 0, dist = Infinity
-    const near = []
+    const h = innerHeight, mid = h / 2, all = document.scrollingElement
+    let best = -1, middle = 0, dist = Infinity
+    const near = [], inSight = i => { const r = views[i]?.el.getBoundingClientRect(); return !!r && r.bottom > 1 && r.top < h - 1 }
     views.forEach((v, i) => {
         const r = v.el.getBoundingClientRect()
         const d = r.top > mid ? r.top - mid : r.bottom < mid ? mid - r.bottom : 0
-        if (d < dist) { dist = d; best = i }
+        if (d < dist) { dist = d; middle = i }
+        // The first page that is mostly in sight (slides show several at once); the last one at the very end.
+        if (best < 0 && Math.min(r.bottom, h) - Math.max(r.top, 0) > r.height / 2) best = i
         if (r.bottom > -h && r.top < 2 * h) near.push([d, v])
         else if (r.bottom < -4 * h || r.top > 5 * h) v.forget()
     })
+    if (inSight(asked)) best = asked
+    else if (all.scrollTop > 2 && all.scrollTop + h > all.scrollHeight - 2) best = views.length - 1
+    else if (best < 0) best = middle
+    const now = views[best].el.getBoundingClientRect()
+    depth = Math.max(0, -now.top / now.height)
     if (best !== current) { current = best; send({ type: 'pdf.page', page: best, pages: views.length }) }
     near.sort((a, b) => a[0] - b[0])
     for (const [, v] of near) await v.draw()
 }
 addEventListener('scroll', update, { passive: true })
+for (const by of ['touchmove', 'wheel']) addEventListener(by, () => { asked = -1 }, { passive: true })
 window.visualViewport?.addEventListener('resize', () => { clearTimeout(drawNear.t); drawNear.t = setTimeout(update, 200) })
 let lastWidth = 0
 addEventListener('resize', () => {
     if (document.documentElement.clientWidth === lastWidth) return // only the bars or the keyboard moved
     lastWidth = document.documentElement.clientWidth
-    const keep = Math.max(0, current)
+    const keep = Math.max(0, current), down = depth
     views.forEach(v => { v.forget(); v.resize(v.size) })
     goTo(keep)
+    if (down) scrollBy({ top: down * views[keep].el.getBoundingClientRect().height, behavior: 'instant' })
 })
 // A tap on the paper shows or hides the app's bars; on a highlight or a note it opens that. Not one
 // that ends a selection, follows a link or fills in a form. Two quick taps zoom there, or back out.
@@ -205,7 +216,7 @@ addEventListener('click', e => {
     const v = views[e.target.closest('.page')?.dataset.page]
     const a = v?.page && v.noteAt(e.clientX, e.clientY)
     if (a) send({ type: 'pdf.note', page: v.i, json: JSON.stringify({ kind: a.subtype, rect: a.rect, text: a.contentsObj?.str || '', by: a.titleObj?.str || '' }) })
-    else tapTimer = setTimeout(() => send({ type: 'pdf.tap' }), 280)
+    else tapTimer = setTimeout(() => { if (v) { asked = v.i; update() } send({ type: 'pdf.tap' }) }, 280)
 })
 function zoomAt(x, y) {
     if ((visualViewport?.scale || 1) > 1.05) {
@@ -225,14 +236,47 @@ function zoomAt(x, y) {
     update()
 }
 let selTimer = 0
+let pressed = false
+document.addEventListener('pointerdown', e => { pressed = e.pointerType !== 'mouse' }, true)
 document.addEventListener('selectionchange', () => {
+    if (pressed && !getSelection().isCollapsed) { pressed = false; wholeWord().catch(() => {}) }
     clearTimeout(selTimer)
     selTimer = setTimeout(() => send({ type: 'pdf.selected', chars: getSelection().toString().trim().length }), 150)
 })
+/**
+ * A long press selects a word, but a PDF may keep a word in pieces ("ad" "mission"; in Hindi often each
+ * syllable), and the engine takes one piece. The selection grows to the whole word, also over the end of a
+ * line. The handles that are dragged afterwards stay where they are put.
+ */
+async function wholeWord() {
+    const sel = getSelection(), was = sel.getRangeAt(0).cloneRange()
+    const v = views.find(v => v.layer && v.el.contains(was.startContainer))
+    const k1 = v?.layer.textDivs.indexOf(was.startContainer.parentElement), k2 = v?.layer.textDivs.indexOf(was.endContainer.parentElement)
+    if (!(k1 >= 0 && k2 >= 0)) return
+    const { all, owner } = await flow(v.i)
+    const letters = [...owner.keys()].filter(n => all[n] !== ' ')
+    let at = letters.filter(n => { const [k, from, to] = owner[n]; return (k > k1 || (k === k1 && to > was.startOffset)) && (k < k2 || (k === k2 && from < was.endOffset)) })
+    if (!at.length) at = letters.filter(n => owner[n][0] <= k1).slice(-1) // a gap was pressed: the word before it
+    if (!at.length) return
+    let a = Math.min(...at), b = Math.max(...at) + 1
+    for (const w of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(all)) {
+        const end = w.index + w.segment.length
+        if (w.isWordLike && w.index < b && end > a) { a = Math.min(a, w.index); b = Math.max(b, end) }
+    }
+    const now = sel.rangeCount && sel.getRangeAt(0)
+    if (!now || now.compareBoundaryPoints(Range.START_TO_START, was) || now.compareBoundaryPoints(Range.END_TO_END, was)) return
+    const parts = rangesOf(v.i, owner, a, b), first = parts[0], last = parts.at(-1)
+    if (!first) return
+    sel.setBaseAndExtent(first.startContainer, first.startOffset, last.endContainer, last.endOffset)
+    // While the finger is still down the engine moves its handles (and the bar with Copy) only when something is laid out again.
+    nudge.style.width = nudge.style.width === '1px' ? '2px' : '1px'
+}
+const nudge = document.body.appendChild(document.createElement('i'))
+nudge.style.cssText = 'position:fixed;left:0;top:0;height:0;visibility:hidden'
 
 function goTo(i, behavior = 'instant') {
     const v = views[Math.max(0, Math.min(views.length - 1, i))]
-    if (v) { v.el.scrollIntoView({ block: 'start', behavior }); update() }
+    if (v) { asked = v.i; v.el.scrollIntoView({ block: 'start', behavior }); update() }
 }
 async function pageOf(dest) {
     try {
@@ -281,8 +325,36 @@ async function open(data) {
 // ---- searching ---------------------------------------------------------------------------------
 let texts = [], found = [], foundAt = -1, searchId = 0
 async function textOf(i) {
-    return texts[i] ??= (await (await pdf.getPage(i + 1)).getTextContent()).items.filter(x => x.str !== undefined)
+    return texts[i] ??= (await wordsOf(await pdf.getPage(i + 1))).items.filter(x => x.str !== undefined)
 }
+/** What pdf.js reads on a page. A shape without a letter is an empty character, which other apps choke on (screen readers, the clipboard): an invisible one instead. */
+async function wordsOf(page) {
+    const words = await page.getTextContent()
+    for (const x of words.items) if (x.str) x.str = x.str.replace(/[\0-\x08]/g, '\u200b')
+    return words
+}
+// ---- Indian letters. Some PDFs say where each shape stands, not how the word is spelt: the short "\u093f" comes
+// before its letter. Put right for searching, reading aloud and copying; the picture stays as it is. (Browsers
+// store the spelling too, and pdf.js as changed for Dhaal reads it. Word names some letters wrongly in its PDFs:
+// nothing can be done about those.)
+const INDIAN = /[\u200b\u0900-\u0dff]/
+const EARLY = '[\u093f\u09bf\u09c7\u09c8\u0a3f\u0abf\u0b47\u0bc6-\u0bc8\u0d46-\u0d48]' // vowel signs written before their letter
+const LETTER = '[\u0915-\u0939\u0958-\u095f\u0995-\u09b9\u09dc-\u09df\u0a15-\u0a39\u0a59-\u0a5e\u0a95-\u0ab9\u0b15-\u0b39\u0b5c\u0b5d\u0b95-\u0bb9\u0d15-\u0d39]'
+const DOT = '[\u093c\u09bc\u0a3c\u0abc\u0b3c]', JOIN = '[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0d4d]'
+const WRONG = new RegExp(`(?<!${LETTER}|${DOT})${EARLY}`, 'g'), RIGHT = new RegExp(`${EARLY}(?!${LETTER})`, 'g')
+const INNER = new RegExp(`(?!${EARLY})[\\p{M} ]`, 'u')
+const SYLLABLE = new RegExp(`(${EARLY})(${LETTER}${DOT}?(?:${JOIN}${LETTER}${DOT}?)*)`, 'g')
+/** The letters of [all] in the order they are spelt, as their places in it; null when there is nothing to put right. */
+function spelling(all) {
+    if (!INDIAN.test(all)) return null
+    const real = [...Array(all.length).keys()].filter(i => all[i] !== '\u200b')
+    // No word starts with a sign that belongs on a letter: that gap isn't one.
+    const order = real.filter((i, n) => all[i] !== ' ' || !INNER.test(all[real[n + 1]] ?? ''))
+    const text = order.map(i => all[i]).join('')
+    if ((text.match(WRONG) || []).length > (text.match(RIGHT) || []).length) for (const m of text.matchAll(SYLLABLE)) order.splice(m.index, m[0].length, ...order.slice(m.index + 1, m.index + m[0].length), order[m.index])
+    return order
+}
+const spelt = text => { const o = spelling(text); return o ? o.map(i => text[i]).join('') : text }
 /**
  * The words of page [i] as one line, and for each letter where it came from: [text item, from, to].
  * [clean] turns each letter into what is compared. A word cut in two at the end of a line is one word again.
@@ -290,8 +362,7 @@ async function textOf(i) {
 async function flow(i, clean = c => c, join = true, blocks = null) {
     const items = await textOf(i)
     const ended = blocks && lineEnds(items)
-    let all = ''
-    const owner = []
+    let all = '', owner = []
     const add = (s, o) => { for (const c of s) { if (c === ' ' && (!all || all.endsWith(' '))) continue; all += c; for (let n = 0; n < c.length; n++) owner.push(o) } }
     items.forEach((it, k) => {
         let o = 0
@@ -301,13 +372,24 @@ async function flow(i, clean = c => c, join = true, blocks = null) {
         if (join && /\p{L}[-\u00ad\u2010]$/u.test(all) && next && /^\p{Ll}/u.test(next)) { all = all.slice(0, -1); owner.pop() } else add(' ', [k, o, o])
         if (ended?.has(k)) blocks.push(all.length)
     })
+    const order = spelling(all)
+    if (order) {
+        blocks?.forEach((b, k) => { blocks[k] = order.filter(i => i < b).length })
+        all = order.map(i => all[i]).join(''); owner = order.map(i => owner[i])
+    }
     return { all, owner }
 }
 /** The letters [a, b) of a [flow], as ranges in page [i]'s text on the screen (none when it isn't drawn). */
 function rangesOf(i, owner, a, b) {
     const divs = views[i]?.layer?.textDivs
     if (!divs || !owner[a] || !owner[b - 1]) return []
-    const [k1, o1] = owner[a], [k2, , o2] = owner[b - 1]
+    let [k1, o1] = owner[a], [k2, , o2] = owner[b - 1]
+    // Hindi's "ि" is spelt after its letter and stands before it: the ends are not always the outermost.
+    for (let n = a; n < b; n++) {
+        const [k, from, to] = owner[n]
+        if (k < k1 || (k === k1 && from < o1)) { k1 = k; o1 = from }
+        if (k > k2 || (k === k2 && to > o2)) { k2 = k; o2 = to }
+    }
     const out = []
     for (let k = k1; k <= k2; k++) {
         const t = divs[k]?.firstChild
@@ -356,6 +438,7 @@ async function bring(h, still) {
     const v = views[h.page]
     if (!v.layer) { goTo(h.page); for (let n = 0; n < 40 && !v.layer && still(); n++) await new Promise(r => setTimeout(r, 100)) }
     if (!still()) return
+    asked = h.page
     paintHits()
     v.layer?.textDivs[h.owner[h.a]?.[0]]?.scrollIntoView({ block: 'center' })
 }
@@ -468,12 +551,12 @@ function selection() {
             if (rects.length) marks.push({ page: v.i, rects })
         }
     }
-    return { text: sel.toString(), marks }
+    return { text: spelt(sel.toString()), marks }
 }
 /** The words of the document from page [from], a blank line between pages; stops after [max] letters. */
 async function allText(from = 0, max = Infinity) {
     const out = []
-    for (let i = from, n = 0; i < views.length && n < max; n += out.at(-1).length, i++) out.push((await textOf(i)).map(t => t.str + (t.hasEOL ? '\n' : '')).join('').trim())
+    for (let i = from, n = 0; i < views.length && n < max; n += out.at(-1).length, i++) out.push(spelt((await textOf(i)).map(t => t.str + (t.hasEOL ? '\n' : '')).join('')).trim())
     return out.join('\n\n')
 }
 async function outline() {
@@ -488,6 +571,12 @@ async function outline() {
     await walk(await pdf.getOutline().catch(() => null), 0)
     return rows
 }
+
+document.addEventListener('copy', e => {
+    if (e.target?.closest?.('input, textarea')) return
+    const raw = getSelection().toString(), text = spelt(raw)
+    if (text !== raw) { e.clipboardData.setData('text/plain', text); e.preventDefault() }
+})
 
 // ---- messages from the app -----------------------------------------------------------------------
 const H = {

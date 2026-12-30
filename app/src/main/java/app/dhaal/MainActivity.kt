@@ -147,7 +147,7 @@ class MainActivity : FragmentActivity() {
                 BrowserScreen(
                     vm = vm,
                     onPickFiles = files::choose,
-                    onShare = { url -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null)) },
+                    onShare = { url -> shareText(url) },
                     onDownloads = { runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } },
                     onExit = { moveTaskToBack(true) },
                     onPip = ::enterPip,

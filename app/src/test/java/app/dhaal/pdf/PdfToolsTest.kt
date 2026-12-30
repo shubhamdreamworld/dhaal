@@ -72,6 +72,11 @@ class PdfToolsTest {
         assertEquals(2, PdfTools.pageCount(open))
         val joined = out
         PdfTools.merge(listOf(locked to "s3cret", f to null), joined)
+        assertTrue(PdfTools.opensWith(joined, null)); assertFalse(PdfTools.opensWith(locked, null)); assertFalse(PdfTools.opensWith(locked, "no")); assertTrue(PdfTools.opensWith(locked, "s3cret"))
+        // Pages added to a locked document leave it locked.
+        val still = File(joined.parentFile, "still.pdf")
+        PdfTools.merge(listOf(locked to "s3cret", f to null), still, "s3cret")
+        assertFalse(PdfTools.opensWith(still, null)); assertEquals(PdfTools.pageCount(joined), PdfTools.pageCount(still, "s3cret"))
         assertEquals(listOf(100, 101, 100, 101), widths(joined))
     }
 
