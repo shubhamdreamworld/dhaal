@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Share
@@ -89,7 +90,7 @@ import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
 import java.util.Date
 
-enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, SaveMedia, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, SiteInfo, Settings, /* Reader: */ ReaderView, Library }
+enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, SaveMedia, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, SiteInfo, Settings, /* Reader: */ ReaderView, Library, Pdf }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,6 +114,7 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             // Reader (app.dhaal.reader)
             Triple(MenuAction.ReaderView, Icons.Rounded.AutoStories, "Reader view"),
             Triple(MenuAction.Library, Icons.Rounded.LocalLibrary, "Library"),
+            Triple(MenuAction.Pdf, Icons.Rounded.PictureAsPdf, "PDF tools"),
             Triple(MenuAction.SiteInfo, Icons.Rounded.Tune, "Site information"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
         ).filter { (a, _, _) ->

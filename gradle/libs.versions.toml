@@ -21,6 +21,8 @@ fragment = "1.8.9"
 junit = "4.13.2"
 # YouTube extraction (GPL-3.0-or-later, like Dhaal). YouTube changes often: when YouTube downloads stop, bump this first.
 newpipeExtractor = "v0.26.5"
+# Apache PDFBox ported to Android (Apache-2.0): the PDF tools (package app.dhaal.pdf).
+pdfbox = "2.0.27.0"
 
 [libraries]
 geckoview = { group = "org.mozilla.geckoview", name = "geckoview-omni", version.ref = "geckoview" }
@@ -46,6 +48,7 @@ mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", versio
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 androidx-fragment = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragment" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfbox" }
 newpipe-extractor = { group = "com.github.teamnewpipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
 
 [plugins]

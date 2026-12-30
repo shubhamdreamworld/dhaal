@@ -59,6 +59,9 @@ object PrivacyLockdown {
             add("privacy.globalprivacycontrol.enabled" to true)
             add("privacy.donottrackheader.enabled" to true)
             add("media.peerconnection.ice.default_address_only" to true) // WebRTC: don't expose local IPs
+            // PDFs open in Dhaal's own PDF screen (pdf/PdfActivity.kt), which has the tools and keeps
+            // the text selectable; the engine's viewer would keep them to itself.
+            add("pdfjs.disabled" to true)
             // Media caches sized for a phone (owner, 23 Oct 2026: "optimise so it doesn't take too
             // much CPU, RAM, ROM"). They were desktop-sized: 1 GB on disk, 128 MB of RAM per video,
             // 512 MB combined, 10 min read-ahead and 200 MB of buffered Media Source video. Now

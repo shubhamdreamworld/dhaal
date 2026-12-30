@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import app.dhaal.pdf.PdfActivity
 import app.dhaal.DhaalApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -242,6 +243,7 @@ object Downloads {
     /** Opens a saved file in the app the phone uses for it. */
     fun open(context: Context, job: SaveJob): Boolean {
         val uri = job.uri ?: return false
+        if (job.mime == "application/pdf") return runCatching { PdfActivity.open(context, uri) }.isSuccess
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, job.mime.ifEmpty { "*/*" })
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching { context.startActivity(i) }.isSuccess

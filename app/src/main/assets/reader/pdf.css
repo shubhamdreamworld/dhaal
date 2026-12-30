@@ -1,0 +1,16 @@
+/* Dhaal's PDF viewer (pdf-view.js). The app draws every button; this is only the paper. */
+html { background: #3a3d44; }
+body { margin: 0; }
+#pages { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 calc(8px + var(--below, 0px)); }
+/* On the page, not the root: a page has its own scale, and variables are worked out where they are set. */
+.page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; position: relative; margin: 0 auto; background: #fff; overflow: hidden; contain: layout paint; }
+.page > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.page > .textLayer { z-index: 1; }
+.page > a { position: absolute; z-index: 2; }
+/* The words found: the one you are on is stronger. (Behind the text layer's transparent letters.) */
+.textLayer .hit { background: rgb(255 200 0 / .45); border-radius: 2px; }
+.textLayer .hit.now { background: rgb(255 120 0 / .65); }
+/* Night: the paper turns dark, the pictures of text with it. */
+body.night { background: #000; }
+body.night .page { background: #000; }
+body.night .page > canvas { filter: invert(.9) hue-rotate(180deg); }

@@ -33,3 +33,11 @@
 # MediaPipe's LLM engine (the downloadable model) is called back from native code by name.
 -keep class com.google.mediapipe.** { *; }
 -dontwarn com.google.mediapipe.**
+
+# PdfBox-Android (PDF tools): optional pieces never used (JPEG 2000 decoder, public-key encryption);
+# its security handlers and filters are looked up by reflection.
+-dontwarn com.gemalto.jp2.**
+-dontwarn org.bouncycastle.**
+-dontwarn javax.xml.bind.**
+-keep class com.tom_roush.pdfbox.pdmodel.encryption.** { *; }
+-keep class com.tom_roush.pdfbox.filter.** { *; }

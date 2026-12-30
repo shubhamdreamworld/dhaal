@@ -55,6 +55,7 @@ class MainActivity : FragmentActivity() {
             vm.events.collect { e ->
                 when (e) {
                     is BrowserEvent.OpenExternal -> askExternal = e.intent
+                    is BrowserEvent.OpenPdf -> app.dhaal.pdf.PdfActivity.open(this@MainActivity, e.file, e.name, e.private)
                     is BrowserEvent.Message -> Toast.makeText(this@MainActivity, e.text, Toast.LENGTH_SHORT).show()
                     is BrowserEvent.AndroidPermissions -> { pendingPermission = e.onResult; askPermissions.launch(e.permissions) }
                 }

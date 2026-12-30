@@ -50,6 +50,8 @@ import java.net.URL
 sealed interface BrowserEvent {
     data class OpenExternal(val intent: Intent) : BrowserEvent
     data class Message(val text: String) : BrowserEvent
+    /** A PDF the engine fetched, now in the cache: show it. */
+    data class OpenPdf(val file: java.io.File, val name: String, val private: Boolean) : BrowserEvent
     data class AndroidPermissions(val permissions: Array<String>, val onResult: (Boolean) -> Unit) : BrowserEvent
 }
 
@@ -656,6 +658,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 // VPN on: Android's download manager would fetch the file again outside Tor. The
                 // engine has already fetched it through Tor, so its answer is saved as it is.
                 val body = response.body
+                // A PDF to look at (not one the site says to download) opens in Dhaal's PDF screen,
+                // from the bytes the engine already has: with the page's login, through Tor when it is on.
+                val pdf = h("Content-Type").orEmpty().startsWith("application/pdf", true) ||
+                    h("Content-Type").orEmpty().startsWith("application/octet-stream", true) && response.uri.substringBefore('?').endsWith(".pdf", true)
+                if (pdf && body != null && !h("Content-Disposition").orEmpty().trimStart().startsWith("attachment", true)) {
+                    openPdf(tab, body, response.uri, URLUtil.guessFileName(response.uri, h("Content-Disposition"), "application/pdf"))
+                    return
+                }
                 if (vpn.enabled && body != null) {
                     val mime = h("Content-Type")
                     val name = URLUtil.guessFileName(response.uri, h("Content-Disposition"), mime)
@@ -733,6 +743,20 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             .clearData(org.mozilla.geckoview.StorageController.ClearFlags.NETWORK_CACHE or org.mozilla.geckoview.StorageController.ClearFlags.IMAGE_CACHE)
             .accept({ done.complete(Unit) }, { done.complete(Unit) })
         done.await()
+    }
+
+    private fun openPdf(tab: Tab, body: java.io.InputStream, address: String, name: String) {
+        events.tryEmit(BrowserEvent.Message("Opening the PDF…"))
+        viewModelScope.launch(Dispatchers.IO) {
+            val f = java.io.File(getApplication<Application>().cacheDir, "pdf/web-${System.nanoTime()}.pdf").apply { parentFile?.mkdirs() }
+            val ok = runCatching { body.use { i -> f.outputStream().use { i.copyTo(it) } } }.isSuccess
+            if (ok) {
+                events.tryEmit(BrowserEvent.OpenPdf(f, name, tab.private))
+                // A tab opened only for this PDF never showed a page: it would stay behind, empty.
+                withContext(Dispatchers.Main) { if (!tab.canGoBack && (tab.url == "about:blank" || tab.url == address) && tabs.size > 1) closeTab(tab.id) }
+            }
+            else { f.delete(); events.tryEmit(BrowserEvent.Message("The connection broke before the PDF arrived. Try again.")) }
+        }
     }
 
     fun download(url: String, disposition: String?, mime: String?, private: Boolean) {

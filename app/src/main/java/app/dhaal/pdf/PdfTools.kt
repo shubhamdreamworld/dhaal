@@ -1,0 +1,293 @@
+package app.dhaal.pdf
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.tom_roush.harmony.awt.geom.AffineTransform
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.PDResources
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor
+import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB
+import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
+import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
+import com.tom_roush.pdfbox.util.Matrix
+import java.io.File
+import java.security.SecureRandom
+import java.util.IdentityHashMap
+import kotlin.math.max
+
+/** Something about a PDF the user can act on; [message] is shown as it is. */
+class PdfProblem(message: String) : Exception(message)
+
+/** One page of a new arrangement: which page of the document, and how much to turn it (0, 90, 180, 270). */
+data class PagePick(val index: Int, val turn: Int = 0)
+
+/** Selected words on one page: boxes [x1, y1, x2, y2] in the page's own points. */
+data class PageMark(val page: Int, val rects: List<FloatArray>)
+
+/**
+ * Dhaal's PDF tools (owner, 30 Dec 2026: "in which we can do all pdf operations"). Each reads one
+ * file and writes another; the original is never touched. All on the phone, with PdfBox-Android
+ * (Apache-2.0), the library Patra uses. Page data lives in a temporary file, not in memory, so a
+ * long document doesn't run the phone out of it.
+ */
+object PdfTools {
+    private fun <T> open(file: File, password: String?, block: (PDDocument) -> T): T {
+        val doc = try {
+            PDDocument.load(file, password.orEmpty(), MemoryUsageSetting.setupTempFileOnly())
+        } catch (e: InvalidPasswordException) {
+            throw PdfProblem(if (password.isNullOrEmpty()) "This PDF is locked with a password." else "That password doesn't open this PDF.")
+        } catch (e: java.io.IOException) {
+            throw PdfProblem("This file is damaged or is not a PDF.")
+        }
+        return doc.use(block)
+    }
+
+    /** Opens it to change it. An author can lock a PDF against changes; Dhaal keeps to that. */
+    private fun <T> edit(file: File, password: String?, block: (PDDocument) -> T): T = open(file, password) { doc ->
+        val may = doc.currentAccessPermission
+        if (!may.isOwnerPermission && !(may.canModify() && may.canAssembleDocument() && may.canExtractContent())) {
+            throw PdfProblem("The author of this PDF doesn't allow changes to it.")
+        }
+        block(doc)
+    }
+
+    /** Saves with the protection it had: PdfBox keeps the password only when told to protect again. */
+    private fun save(doc: PDDocument, out: File, password: String?) {
+        if (doc.isEncrypted) {
+            if (password.isNullOrEmpty()) doc.isAllSecurityToBeRemoved = true else protect(doc, password)
+        }
+        doc.save(out)
+    }
+
+    private fun protect(doc: PDDocument, password: String) {
+        // The owner password is random and forgotten: the one you chose opens the file, and allows everything.
+        val owner = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        doc.protect(StandardProtectionPolicy(owner, password, AccessPermission()).apply { encryptionKeyLength = 256 })
+    }
+
+    fun pageCount(file: File, password: String? = null): Int = open(file, password) { it.numberOfPages }
+
+    /** The pages of [picks], in that order, turned as asked: reorders, rotates and deletes in one go. */
+    fun arrange(file: File, password: String?, picks: List<PagePick>, out: File) = edit(file, password) { doc ->
+        if (picks.isEmpty()) throw PdfProblem("A PDF needs at least one page.")
+        val pages = doc.pages.toList()
+        // Rotation given by a parent node must stay with the page when it moves.
+        pages.forEach { p -> p.rotation = p.rotation; p.mediaBox = p.mediaBox; p.cropBox = p.cropBox; p.resources?.let { r -> p.resources = r } }
+        repeat(pages.size) { doc.removePage(0) }
+        for (pick in picks) {
+            val p = pages[pick.index]
+            p.rotation = Math.floorMod(p.rotation + pick.turn, 360)
+            doc.addPage(p)
+        }
+        save(doc, out, password)
+    }
+
+    /** One file every [every] pages. Returns the files, written next to [out] by [name] (part number → file). */
+    fun split(file: File, password: String?, every: Int, name: (Int) -> File): List<File> {
+        val n = pageCount(file, password)
+        return (0 until n).chunked(every.coerceAtLeast(1)).mapIndexed { i, part ->
+            name(i + 1).also { arrange(file, password, part.map { PagePick(it) }, it) }
+        }
+    }
+
+    /** [files] one after another (each with its password). The result has no password. */
+    fun merge(files: List<Pair<File, String?>>, out: File) {
+        if (files.size < 2) throw PdfProblem("Choose at least two PDFs to join.")
+        PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { all ->
+            val tool = PDFMergerUtility()
+            val sources = ArrayList<PDDocument>()
+            try {
+                for ((f, pw) in files) edit(f, pw) { } // says what is wrong before any work is done
+                for ((f, pw) in files) {
+                    val d = PDDocument.load(f, pw.orEmpty(), MemoryUsageSetting.setupTempFileOnly())
+                    sources += d
+                    d.isAllSecurityToBeRemoved = true
+                    tool.appendDocument(all, d)
+                }
+                all.save(out) // while the sources are open: their pages are read as they are written
+            } finally { sources.forEach { runCatching { it.close() } } }
+        }
+    }
+
+    /** A new password (AES-256), or none when [new] is empty. */
+    fun setPassword(file: File, password: String?, new: String, out: File) = edit(file, password) { doc ->
+        doc.isAllSecurityToBeRemoved = true
+        if (new.isNotEmpty()) {
+            doc.isAllSecurityToBeRemoved = false
+            protect(doc, new)
+        }
+        doc.save(out)
+    }
+
+    /** Highlights the selected words, as an annotation other PDF apps can see and remove. */
+    fun highlight(file: File, password: String?, marks: List<PageMark>, rgb: Int, out: File) = edit(file, password) { doc ->
+        val color = PDColor(floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f), PDDeviceRGB.INSTANCE)
+        for (m in marks) {
+            if (m.rects.isEmpty()) continue
+            val page = doc.getPage(m.page)
+            val a = PDAnnotationTextMarkup(PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT)
+            a.rectangle = PDRectangle(m.rects.minOf { it[0] }, m.rects.minOf { it[1] }, m.rects.maxOf { it[2] } - m.rects.minOf { it[0] }, m.rects.maxOf { it[3] } - m.rects.minOf { it[1] })
+            // Upper left, upper right, lower left, lower right of each box.
+            a.quadPoints = m.rects.flatMap { (x1, y1, x2, y2) -> listOf(x1, y2, x2, y2, x1, y1, x2, y1) }.toFloatArray()
+            a.color = color
+            a.constantOpacity = 0.45f
+            a.isPrinted = true
+            a.constructAppearances(doc)
+            page.annotations = page.annotations + a
+        }
+        save(doc, out, password)
+    }
+
+    /** "3 / 12" at the foot of every page. */
+    fun pageNumbers(file: File, password: String?, out: File) = edit(file, password) { doc ->
+        val n = doc.numberOfPages
+        doc.pages.forEachIndexed { i, page ->
+            val text = "${i + 1} / $n"
+            val size = 10f
+            val width = PDType1Font.HELVETICA.getStringWidth(text) / 1000 * size
+            draw(doc, page) { w, _ ->
+                beginText(); setFont(PDType1Font.HELVETICA, size); setNonStrokingColor(0.25f)
+                newLineAtOffset((w - width) / 2, 22f); showText(text); endText()
+            }
+        }
+        save(doc, out, password)
+    }
+
+    /** Big pale words across every page. */
+    fun watermark(file: File, password: String?, words: String, out: File) = edit(file, password) { doc ->
+        val font = PDType1Font.HELVETICA_BOLD
+        val unit = try { font.getStringWidth(words) / 1000 } catch (e: Exception) {
+            throw PdfProblem("The watermark can use English letters, numbers and common signs only.")
+        }
+        for (page in doc.pages) draw(doc, page) { w, h ->
+            val diagonal = Math.hypot(w.toDouble(), h.toDouble()).toFloat()
+            val size = (diagonal * 0.7f / unit).coerceAtMost(96f)
+            val angle = Math.atan2(h.toDouble(), w.toDouble())
+            setGraphicsStateParameters(PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = 0.16f })
+            beginText(); setFont(font, size); setNonStrokingColor(0.3f)
+            val half = unit * size / 2
+            setTextMatrix(Matrix.getRotateInstance(angle, (w / 2 - half * Math.cos(angle)).toFloat(), (h / 2 - half * Math.sin(angle)).toFloat()))
+            showText(words); endText()
+        }
+        save(doc, out, password)
+    }
+
+    /** [picture] (a signature) on page [index]; the box is a part of the page as you see it, 0..1 from its top left. */
+    fun stamp(file: File, password: String?, index: Int, picture: Bitmap, left: Float, top: Float, width: Float, out: File) = edit(file, password) { doc ->
+        val img = LosslessFactory.createFromImage(doc, picture)
+        draw(doc, doc.getPage(index)) { w, h ->
+            val iw = width * w
+            val ih = iw * picture.height / picture.width
+            drawImage(img, left * w, h - top * h - ih, iw, ih)
+        }
+        save(doc, out, password)
+    }
+
+    /**
+     * Draws over [page] as it is seen: (0, 0) is the lower left corner of the page the way it is
+     * shown, whatever its rotation and crop; [block] gets its width and height.
+     */
+    private fun draw(doc: PDDocument, page: PDPage, block: PDPageContentStream.(Float, Float) -> Unit) {
+        val box = page.cropBox
+        val turn = Math.floorMod(page.rotation, 360)
+        PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+            cs.transform(Matrix(seen(box.lowerLeftX, box.lowerLeftY, box.width, box.height, turn)))
+            if (turn == 90 || turn == 270) cs.block(box.height, box.width) else cs.block(box.width, box.height)
+        }
+    }
+
+    private fun seen(x: Float, y: Float, w: Float, h: Float, turn: Int) = when (turn) {
+        90 -> AffineTransform(0f, 1f, -1f, 0f, x + w, y)
+        180 -> AffineTransform(-1f, 0f, 0f, -1f, x + w, y + h)
+        270 -> AffineTransform(0f, -1f, 1f, 0f, x, y + h)
+        else -> AffineTransform(1f, 0f, 0f, 1f, x, y)
+    }
+
+    /**
+     * Smaller: pictures larger than a page needs are made smaller and saved as JPEG. Text and
+     * lines stay exactly as they are. False (and no file) when there is nothing worth gaining.
+     */
+    fun compress(file: File, password: String?, out: File): Boolean = edit(file, password) { doc ->
+        val done = IdentityHashMap<Any, PDImageXObject?>()
+        for (page in doc.pages) page.resources?.let { shrink(doc, it, done, 0) }
+        save(doc, out, password)
+        if (out.length() > file.length() * 0.95) { out.delete(); false } else true
+    }
+
+    private fun shrink(doc: PDDocument, res: PDResources, done: IdentityHashMap<Any, PDImageXObject?>, depth: Int) {
+        if (depth > 4) return
+        for (name: COSName in res.xObjectNames.toList()) {
+            val x = runCatching { res.getXObject(name) }.getOrNull() ?: continue
+            if (x is PDFormXObject) { x.resources?.let { shrink(doc, it, done, depth + 1) }; continue }
+            if (x !is PDImageXObject) continue
+            val key = x.cosObject
+            if (key !in done) done[key] = runCatching { smaller(doc, x) }.getOrNull()
+            done[key]?.let { res.put(name, it) }
+        }
+    }
+
+    private fun smaller(doc: PDDocument, x: PDImageXObject): PDImageXObject? {
+        // Black-and-white scans are already tiny; see-through pictures would lose what shows through.
+        if (x.isStencil || x.bitsPerComponent == 1 || x.softMask != null || x.mask != null) return null
+        if (max(x.width, x.height) < 400) return null
+        val before = x.stream.length
+        val full = x.image ?: return null
+        val k = (MAX_SIDE.toFloat() / max(full.width, full.height)).coerceAtMost(1f)
+        val small = if (k < 1f) Bitmap.createScaledBitmap(full, (full.width * k).toInt().coerceAtLeast(1), (full.height * k).toInt().coerceAtLeast(1), true) else full
+        val jpeg = JPEGFactory.createFromImage(doc, small, 0.6f)
+        if (small !== full) small.recycle()
+        full.recycle()
+        return jpeg.takeIf { it.stream.length < before * 0.9 }
+    }
+
+    /** Photos as a PDF, one to a page: A4, upright or on its side as the photo is. */
+    fun fromPhotos(photos: List<() -> Bitmap?>, out: File) {
+        PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            for (load in photos) {
+                val b = load() ?: continue
+                val size = if (b.width > b.height) PDRectangle(PDRectangle.A4.height, PDRectangle.A4.width) else PDRectangle.A4
+                val page = PDPage(size)
+                doc.addPage(page)
+                val k = minOf(size.width / b.width, size.height / b.height)
+                val img = JPEGFactory.createFromImage(doc, b, 0.85f)
+                PDPageContentStream(doc, page).use { it.drawImage(img, (size.width - b.width * k) / 2, (size.height - b.height * k) / 2, b.width * k, b.height * k) }
+                b.recycle()
+            }
+            if (doc.numberOfPages == 0) throw PdfProblem("None of these pictures could be read.")
+            doc.save(out)
+        }
+    }
+
+    /** A picture file at most [MAX_SIDE]·1.5 across, turned the way its camera held it. */
+    fun readPhoto(open: () -> java.io.InputStream?): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open()?.use { BitmapFactory.decodeStream(it, null, o) }
+        if (o.outWidth <= 0) return null
+        o.inSampleSize = 1
+        while (max(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= MAX_SIDE) o.inSampleSize *= 2
+        o.inJustDecodeBounds = false
+        val b = open()?.use { BitmapFactory.decodeStream(it, null, o) } ?: return null
+        val turn = when (open()?.use { runCatching { android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1) }) {
+            3 -> 180f; 6 -> 90f; 8 -> 270f; else -> 0f
+        }
+        if (turn == 0f) return b
+        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(turn) }, true).also { if (it !== b) b.recycle() }
+    }
+
+    /** The longest side of a picture in a compressed page: about 150 dots per inch on A4. */
+    private const val MAX_SIDE = 1754
+}

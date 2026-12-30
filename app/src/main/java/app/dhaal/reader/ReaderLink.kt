@@ -64,6 +64,9 @@ object ReaderLink {
     /** reader.html for page [rid]. */
     fun pageUrl(rid: String): String? = extension?.metaData?.baseUrl?.let { it.trimEnd('/') + "/reader.html?rid=$rid" }
 
+    /** The PDF viewer's page (pdf/PdfActivity.kt), which talks over the same link. */
+    fun pdfUrl(rid: String): String? = extension?.metaData?.baseUrl?.let { it.trimEnd('/') + "/pdf.html?rid=$rid" }
+
     fun register(rid: String, handler: (JSONObject) -> Unit) { pages[rid] = handler }
     fun unregister(rid: String) { pages.remove(rid) }
 

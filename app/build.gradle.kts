@@ -82,8 +82,14 @@ android {
     packaging {
         // GeckoView keeps its libraries compressed in the APK and extracts them itself.
         jniLibs { useLegacyPackaging = true }
+        resources {
+            // Bouncy Castle's post-quantum tables (~8 MB) come with PdfBox-Android but are never used.
+            excludes += listOf("org/bouncycastle/**", "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+        }
     }
     testOptions {
+        // PdfBox logs through android.util.Log, which only exists as a stub off the phone.
+        unitTests.isReturnDefaultValues = true
         // `./gradlew :app:testDebugUnitTest -Pdhaal.live=1 --tests '*YtLive*'` runs the live
         // YouTube harness (YtLiveHarnessTest), which talks to YouTube; without the property it
         // is skipped and the normal test run touches no network.
@@ -124,6 +130,22 @@ dependencies {
     // YouTube: which streams a video has (NewPipeExtractor, GPL-3.0-or-later; see README "Licence").
     // Its requests go through Dhaal's own network path (download/Net.kt), never a client of its own.
     implementation(libs.newpipe.extractor)
+    // PDF tools (pdf/PdfTools.kt); the viewer itself is pdf.js in assets/reader.
+    implementation(libs.pdfbox.android)
     // Unit tests for the pure logic (playlists, file names): ./gradlew :app:testDebugUnitTest
     testImplementation(libs.junit)
+}
+
+// PdfBox-Android keeps its fonts and glyph lists as Android assets, which unit tests on the computer
+// can't see: they are unpacked onto the tests' classpath, where the library looks for them too.
+val pdfboxAar: Configuration by configurations.creating { isTransitive = false }
+dependencies { pdfboxAar(variantOf(libs.pdfbox.android) { artifactType("aar") }) }
+val pdfboxAssets by tasks.registering(Copy::class) {
+    from({ pdfboxAar.map { zipTree(it) } }) { include("assets/**"); eachFile { path = path.removePrefix("assets/") }; includeEmptyDirs = false }
+    into(layout.buildDirectory.dir("pdfbox-assets"))
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(pdfboxAssets)
+    // After Android's plugin has set the classpath, or it would replace this.
+    doFirst { classpath += files(layout.buildDirectory.dir("pdfbox-assets")) }
 }

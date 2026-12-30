@@ -458,6 +458,7 @@ fun BrowserScreen(
             // Reader (app.dhaal.reader)
             MenuAction.ReaderView -> app.dhaal.reader.ReaderEntry.readerView(context, scope, tab.url, tab.title, tab.private)
             MenuAction.Library -> app.dhaal.reader.ReaderEntry.openLibrary(context)
+            MenuAction.Pdf -> app.dhaal.pdf.PdfActivity.open(context)
         }
     }
     if (clearAsk) androidx.compose.material3.AlertDialog(
