@@ -45,6 +45,8 @@ class NetResponse(
     /** The whole file's size: "bytes 0-99/1234" → 1234, else the length of a full answer (-1 = unknown). */
     val total: Long
         get() {
+            // Sent packed (gzip): the engine unpacks it, so the size on the way says nothing.
+            if (!header("Content-Encoding").let { it.isNullOrBlank() || it.trim().equals("identity", true) }) return -1
             header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull()?.let { return it }
             return if (status == 200) header("Content-Length")?.toLongOrNull() ?: -1 else -1
         }

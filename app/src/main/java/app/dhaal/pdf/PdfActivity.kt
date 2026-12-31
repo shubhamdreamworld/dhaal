@@ -866,6 +866,7 @@ class PdfActivity : ComponentActivity(), Reads {
             inside(context, newId(private)).putExtra(EXTRA_FILE, file.absolutePath).putExtra(EXTRA_NAME, name).putExtra(EXTRA_PRIVATE, private),
         )
 
-        fun open(context: Context, uri: Uri) = context.startActivity(inside(context, "").setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        fun viewing(context: Context, uri: Uri, private: Boolean = false): Intent =
+            inside(context, "").setData(uri).putExtra(EXTRA_PRIVATE, private).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 }

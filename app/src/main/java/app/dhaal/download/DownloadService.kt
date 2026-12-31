@@ -132,11 +132,16 @@ class DownloadService : Service() {
             if (job.state != SaveState.Done && job.state != SaveState.Failed) return
             channel(context)
             val tap = if (job.state == SaveState.Done && job.uri != null) {
-                val view = Intent(Intent.ACTION_VIEW).setDataAndType(job.uri, job.mime.ifEmpty { "*/*" })
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                val view = (Downloads.viewing(context, job) ?: return).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 PendingIntent.getActivity(context, job.id.toInt(), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             } else openApp(context)
             val name = if (job.private) "Private download" else job.name
+            // Notifications switched off: say it on the screen, or nobody would know.
+            if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                androidx.core.content.ContextCompat.getMainExecutor(context).execute {
+                    android.widget.Toast.makeText(context, if (job.state == SaveState.Done) "Saved: $name" else "Couldn't save: $name", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
             val n = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(if (job.state == SaveState.Done) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
                 .setContentTitle(if (job.state == SaveState.Done) "Saved: $name" else "Couldn't save: $name")

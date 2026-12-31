@@ -93,10 +93,20 @@ class Tab(
      * it, and the bar would vouch for words that aren't the site's.
      */
     var opening = false
+    /** Another app opened this tab: Back at its first page returns there. */
+    var fromApp = false
+    /** The page the engine really shows (the bar can be ahead of it, or show the start page over it). */
+    var page: String? = null
+    var pageTitle = ""
+    /** Home was tapped: the start page lies over the page of this address, and Back takes it away again. */
+    var under: String? = null
+    /** [sessionState] isn't in its file yet. */
+    var stateDirty = false
+    var lastCrash = 0L
     /** The address whose load failed (Dhaal's error page is showing for it). */
     var failedUrl: String? = null
 
     val isNewTab: Boolean get() = url == NEW_TAB
     val displayHost: String
-        get() = runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty().ifEmpty { url }
+        get() = if (url.startsWith("moz-extension:")) title.ifBlank { "Dhaal" } else runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty().ifEmpty { url }
 }

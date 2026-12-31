@@ -109,7 +109,7 @@ fun BrowserScreen(
         if (tab.isNewTab) return
         runCatching {
             view.capturePixels().accept { bmp ->
-                if (bmp != null) { tab.thumbnail = thumbnailOf(bmp); bmp.recycle() }
+                if (bmp != null) { vm.picture(tab, thumbnailOf(bmp)); bmp.recycle() }
             }
         }
     }
@@ -125,7 +125,7 @@ fun BrowserScreen(
         runCatching {
             view.capturePixels().accept { bmp ->
                 if (bmp != null) {
-                    tab.thumbnail = thumbnailOf(bmp)
+                    vm.picture(tab, thumbnailOf(bmp))
                     aiBackdrop = Bitmap.createScaledBitmap(bmp, bmp.width / 4, bmp.height / 4, true)
                     bmp.recycle() // the full-screen capture (~10 MB) isn't kept
                 }
@@ -420,7 +420,7 @@ fun BrowserScreen(
         onShieldsDetails = { tools = false; shieldsSheet = true },
         onSiteInfo = { tools = false; siteInfo = true },
         onSearch = { tools = false; overlay = Overlay.Search },
-        onHome = { tools = false; tab.url = app.dhaal.browser.NEW_TAB; tab.title = "" },
+        onHome = { tools = false; vm.home() },
         onReloadOrStop = { tools = false; if (tab.loading) vm.stop() else vm.reload() },
         onTool = { tool ->
             tools = false

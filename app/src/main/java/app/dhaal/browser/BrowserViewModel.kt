@@ -1,15 +1,12 @@
 package app.dhaal.browser
 
 import android.app.Application
-import android.app.DownloadManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.SystemClock
 import android.net.Uri
-import android.os.Environment
 import android.util.Log
-import android.webkit.URLUtil
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -50,6 +47,8 @@ import java.net.URL
 sealed interface BrowserEvent {
     data class OpenExternal(val intent: Intent) : BrowserEvent
     data class Message(val text: String) : BrowserEvent
+    /** Back to the app that opened Dhaal. */
+    data object Leave : BrowserEvent
     /** A PDF the engine fetched, now in the cache: show it. */
     data class OpenPdf(val file: java.io.File, val name: String, val private: Boolean) : BrowserEvent
     data class AndroidPermissions(val permissions: Array<String>, val onResult: (Boolean) -> Unit) : BrowserEvent
@@ -94,21 +93,43 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private var nextId = System.currentTimeMillis()
     private var saveJob: Job? = null
 
-    init {
-        Zoom.init(app)
+    private val files = TabFiles(app)
+    /** Closed by hand, newest last; "Close all" is one entry. Undo brings the last one back. */
+    val closed = mutableStateListOf<List<ClosedTab>>()
+
+    init { Zoom.init(app) }
+
+    private var started = false
+    /** Reads the saved tabs. [fresh]: Dhaal was opened, not brought back by Android after it ended it. */
+    fun start(fresh: Boolean) {
+        if (started) return
+        started = true
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { dao.savedTabs() }
+            // "Clear data when closing" also where Android ended Dhaal before it could.
+            if (fresh && prefs.value.clearOnExit) dhaal.forget()
+            val saved = withContext(Dispatchers.IO) { dao.tidyHistory(); dao.savedTabs().filter { it.url != "about:blank" } }
             // A link from another app can open a tab before the saved ones are read. That used to
             // skip restoring and then save over them: every open tab was lost. Now the saved tabs
             // come first, and the new tab stays selected at the end.
             val opened = tabs.toList()
-            saved.forEach { t -> addTab(t.url, private = false, select = t.selected && opened.isEmpty(), title = t.title, lazy = true) }
+            saved.forEach { t -> addTab(t.url, private = false, select = t.selected && opened.isEmpty(), title = t.title, lazy = true, id = t.id) }
             if (opened.isNotEmpty()) { tabs.removeAll(opened); tabs.addAll(opened) }
             restored = true
             if (tabs.isEmpty()) newTab()
             if (selected == null) select(tabs.last().id)
             scheduleSave()
         }
+    }
+
+    /** The picture in the tab list, also after a restart. */
+    fun picture(t: Tab, b: android.graphics.Bitmap) {
+        t.thumbnail = b
+        if (!t.private) viewModelScope.launch(Dispatchers.IO) { files.savePic(t) }
+    }
+    suspend fun loadPicture(t: Tab) {
+        if (t.thumbnail != null || t.private) return
+        val b = withContext(Dispatchers.IO) { files.pic(t) }
+        if (t.thumbnail == null && b != null) t.thumbnail = b
     }
 
     // ---- tabs --------------------------------------------------------------------------
@@ -126,8 +147,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** A tab with its delegates, not yet in the list. */
-    private fun prepareTab(url: String, private: Boolean, title: String, parentId: Long?, session: GeckoSession): Tab {
-        val tab = Tab(nextId++, session, private, url, title, parentId)
+    private fun prepareTab(url: String, private: Boolean, title: String, parentId: Long?, session: GeckoSession, id: Long = nextId++): Tab {
+        val tab = Tab(id, session, private, url, title, parentId)
         attachDelegates(tab)
         shields.attach(tab)
         WebMedia.attach(getApplication(), tab)
@@ -142,13 +163,12 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         scheduleUnload()
     }
 
-    private fun addTab(url: String, private: Boolean, select: Boolean, title: String = "", parentId: Long? = null, lazy: Boolean = false): Tab {
+    private fun addTab(url: String, private: Boolean, select: Boolean, title: String = "", parentId: Long? = null, lazy: Boolean = false, id: Long = nextId++): Tab {
         val s = newSession(private)
-        val tab = prepareTab(url, private, title, parentId, s)
+        val tab = prepareTab(url, private, title, parentId, s, id)
         // A restored tab that isn't shown stays out of the engine (no content process, no RAM)
-        // until it is selected.
-        val deferred = lazy && !select
-        if (deferred) tab.lazyLoad = true else {
+        // until it is selected ([wake], with its history).
+        if (lazy) tab.lazyLoad = true else {
             s.open(runtime)
             if (!tab.isNewTab) { tab.opening = true; s.loadUri(url) }
         }
@@ -220,11 +240,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         t.lazyLoad = false
         val s = t.session
         if (!s.isOpen) s.open(runtime)
-        val state = t.sessionState
+        val state = t.sessionState ?: if (t.private || t.isNewTab) null else files.state(t)
         when {
             t.isNewTab -> Unit // Dhaal draws the new-tab page itself
-            state != null -> s.restoreState(state)
-            else -> s.loadUri(t.url)
+            state != null -> { t.opening = true; s.restoreState(state) }
+            else -> { t.opening = true; s.loadUri(t.url) }
         }
     }
 
@@ -376,7 +396,30 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         scheduleSave()
     }
 
+    private fun remember(list: List<Tab>) {
+        val gone = list.filter { !it.private && !it.isNewTab }.map { ClosedTab(it.id, it.url, it.title, tabs.indexOf(it), it.sessionState ?: files.state(it), it.thumbnail) }
+        if (gone.isEmpty()) return
+        closed += gone
+        while (closed.size > 10) closed.removeAt(0)
+    }
+
+    /** Closed by hand: it can be brought back, unless it was private. */
+    fun closeByHand(id: Long) { tabs.firstOrNull { it.id == id }?.let { remember(listOf(it)) }; closeTab(id) }
+
+    fun undoClose() {
+        for (c in closed.removeLastOrNull() ?: return) {
+            val t = addTab(c.url, private = false, select = false, title = c.title, lazy = true, id = c.id)
+            t.sessionState = c.state
+            t.stateDirty = c.state != null
+            t.thumbnail = c.thumbnail
+            if (c.thumbnail != null) picture(t, c.thumbnail)
+            tabs.remove(t); tabs.add(c.index.coerceIn(0, tabs.size), t)
+        }
+        scheduleSave()
+    }
+
     fun closeAll(private: Boolean) {
+        remember(tabs.filter { it.private == private })
         tabs.filter { it.private == private }.map { it.id }.forEach { id ->
             tabs.first { it.id == id }.let { t -> WebMedia.closed(t); prompts.removeAll { it.from === t.session }; t.session.close() }
             tabs.removeAll { it.id == id }
@@ -404,9 +447,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         saveJob?.cancel()
         saveJob = viewModelScope.launch(Dispatchers.IO) {
             delay(500)
-            val normal = tabs.filter { !it.private }
-            dao.clearTabs()
-            dao.saveTabs(normal.mapIndexed { i, t -> TabEntity(t.id, t.url, t.title, i, t.id == selectedId) })
+            val normal = withContext(Dispatchers.Main) { tabs.filter { !it.private } }
+            val undo = withContext(Dispatchers.Main) { closed.flatten().map { it.id } }
+            dao.replaceTabs(normal.mapIndexed { i, t -> TabEntity(t.id, t.url, t.title, i, t.id == selectedId) })
+            for (t in normal) if (t.stateDirty) { t.stateDirty = false; files.saveState(t) }
+            files.keepOnly((normal.map { it.id } + undo).toSet())
         }
     }
 
@@ -416,26 +461,42 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun load(input: String) {
         val text = input.trim()
         if (text.isEmpty()) return
-        val url = toUrl(text) ?: prefs.value.engine.search(text)
+        val url = Address.of(text) ?: prefs.value.engine.search(text)
         val tab = selected ?: newTab()
         tab.url = url
+        tab.under = null
+        tab.fromApp = false
         tab.lazyLoad = false
         tab.session.loadUri(url)
     }
 
-    private fun toUrl(text: String): String? {
-        if (' ' in text) return null
-        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(text) || text.startsWith("about:")) return text
-        val looksLikeHost = Regex("""^(localhost|(\d{1,3}\.){3}\d{1,3}|[\p{L}0-9-]+(\.[\p{L}0-9-]+)+)(:\d+)?([/?#].*)?$""").matches(text)
-        return if (looksLikeHost) "https://$text" else null
-    }
-
     fun back(): Boolean {
         val t = selected ?: return false
+        t.under?.let { t.under = null; t.url = it; t.title = t.pageTitle; return true }
+        if (t.isNewTab) return false
         if (t.canGoBack) { t.session.goBack(); return true }
-        if (t.parentId != null) { closeTab(t.id); return true }
-        if (!t.isNewTab) { t.url = NEW_TAB; t.title = ""; t.session.loadUri("about:blank"); return true }
-        return false
+        // Another app sent you here: back to it, and the tab doesn't stay behind.
+        if (t.fromApp) { closeTab(t.id); events.tryEmit(BrowserEvent.Leave); return true }
+        if (t.parentId != null && tabs.any { it.id == t.parentId }) { closeTab(t.id); return true }
+        // The first page of the tab: the start page, with nothing before it (onLocationChange).
+        t.url = NEW_TAB; t.title = ""; t.page = null
+        t.session.loadUri("about:blank")
+        return true
+    }
+
+    /** The start page over the page you are on; Back brings the page back. */
+    fun home() {
+        val t = selected ?: return
+        if (t.isNewTab) return
+        t.under = t.url
+        t.pageTitle = t.title
+        t.url = NEW_TAB; t.title = ""
+    }
+
+    /** The typed address led to a file or nowhere: the bar goes back to the page that is there. */
+    private fun settleAddress(t: Tab) {
+        if (t !in tabs || t.isNewTab || t.failedUrl != null || t.url == t.page) return
+        t.url = t.page ?: NEW_TAB
     }
 
     fun forward() { selected?.session?.goForward() }
@@ -446,7 +507,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val failed = t.failedUrl
         if (failed != null) t.session.loadUri(failed) else t.session.reload()
     }
-    fun stop() { selected?.session?.stop() }
+    fun stop() { selected?.let { it.session.stop(); if (it.page != null) settleAddress(it) } }
 
     fun toggleDesktop() {
         val t = selected ?: return
@@ -553,6 +614,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             // Kept so the tab can be unloaded and brought back with its history and scroll.
             override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
                 tab.sessionState = sessionState
+                if (!tab.private) { tab.stateDirty = true; scheduleSave() }
             }
 
             override fun onSecurityChange(session: GeckoSession, info: GeckoSession.ProgressDelegate.SecurityInformation) {
@@ -568,11 +630,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
+                if (url == "about:blank" && tab.isNewTab && tab.under == null) session.purgeHistory() // the start page is the beginning
                 if (url == null || url == "about:blank" && (tab.isNewTab || tab.opening)) return
                 tab.opening = false
                 // Dhaal's error page keeps the address that failed in the bar (Reload tries it again).
-                if (url.startsWith(ErrorPages.PREFIX)) { tab.failedUrl?.let { tab.url = it }; return }
+                if (url.startsWith(ErrorPages.PREFIX)) { tab.failedUrl?.let { if (tab.under != null) tab.under = it else tab.url = it }; return }
                 tab.failedUrl = null
+                tab.page = url
+                // A page moving on by itself under the start page doesn't push it away.
+                if (tab.under != null) { tab.under = url; return }
                 tab.url = url
                 // The tracking-protection exception for this site arrives with the location change.
                 tab.trackingPermission = perms.firstOrNull { it.permission == org.mozilla.geckoview.GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
@@ -626,14 +692,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 val connecting = vpn.enabled && vpn.status != VpnStatus.On
                 val kind = ErrorPages.kind(error.category, error.code, connecting)
                 Log.w("Dhaal", "load failed: ${uri?.substringBefore('?')} category=${error.category} code=${error.code} -> $kind")
-                if (uri != null && uri.startsWith("http")) { tab.failedUrl = uri; tab.url = uri }
+                if (uri != null && uri.startsWith("http")) { tab.failedUrl = uri; if (tab.under != null) tab.under = uri else tab.url = uri }
                 if (kind == "vpn") tab.loadedWhileBlocked = true
                 return GeckoResult.fromValue(ErrorPages.uri(uri, kind, error.code))
             }
         }
         s.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
-                tab.title = title.orEmpty()
+                if (tab.under != null) { tab.pageTitle = title.orEmpty(); return }
+                tab.title = if (tab.isNewTab) "" else title.orEmpty()
                 if (!tab.private && !tab.isNewTab && !title.isNullOrBlank()) {
                     viewModelScope.launch(Dispatchers.IO) { dao.setHistoryTitle(tab.url, title) }
                 }
@@ -653,8 +720,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onCrash(session: GeckoSession) {
                 if (tab.id != selectedId) { session.close(); tab.lazyLoad = true; return }
-                events.tryEmit(BrowserEvent.Message("This page crashed. Reloading…"))
                 if (!session.isOpen) session.open(runtime)
+                if (tab.isNewTab) return
+                // A page that crashes again and again would reload for ever.
+                val now = SystemClock.elapsedRealtime()
+                val again = tab.lastCrash > 0 && now - tab.lastCrash < 60_000
+                tab.lastCrash = now
+                if (again) { tab.failedUrl = tab.url; session.loadUri(ErrorPages.uri(tab.url, "crash", 0)); return }
+                events.tryEmit(BrowserEvent.Message("This page crashed. Reloading…"))
                 session.loadUri(tab.url)
             }
 
@@ -668,8 +741,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
                 fun h(name: String) = response.headers.entries.firstOrNull { it.key.equals(name, true) }?.value
-                // VPN on: Android's download manager would fetch the file again outside Tor. The
-                // engine has already fetched it through Tor, so its answer is saved as it is.
                 val body = response.body
                 // A PDF to look at (not one the site says to download) opens in Dhaal's PDF screen,
                 // from the bytes the engine already has: with the page's login, through Tor when it is on.
@@ -677,19 +748,21 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                     h("Content-Type").orEmpty().startsWith("application/octet-stream", true) && response.uri.substringBefore('?').endsWith(".pdf", true)
                 if (pdf && body != null && !h("Content-Disposition").orEmpty().trimStart().startsWith("attachment", true)) {
                     val size = h("Content-Length")?.toLongOrNull()?.takeIf { h("Content-Encoding").orEmpty().let { it.isEmpty() || it == "identity" } }
-                    openPdf(tab, body, response.uri, URLUtil.guessFileName(response.uri, h("Content-Disposition"), "application/pdf"), size)
+                    openPdf(tab, body, response.uri, Downloads.nameOf(response.uri, h("Content-Disposition"), "application/pdf"), size)
                     return
                 }
-                if (vpn.enabled && body != null) {
-                    val mime = h("Content-Type")
-                    val name = URLUtil.guessFileName(response.uri, h("Content-Disposition"), mime)
-                    withSavePermissions {
-                        Downloads.startResponse(body, name, mime, h("Content-Length")?.toLongOrNull() ?: 0, tab.private)
-                        events.tryEmit(BrowserEvent.Message("Downloading $name"))
-                    }
-                    return
-                }
-                download(response.uri, h("Content-Disposition"), h("Content-Type"), tab.private)
+                if (body == null) { events.tryEmit(BrowserEvent.Message("The site sent an empty file")); return }
+                val name = Downloads.nameOf(response.uri, h("Content-Disposition"), h("Content-Type"))
+                // The page the link was on; a window opened only for the file has none of its own.
+                val page = (if (tab.url.startsWith("http") && tab.url != response.uri) tab else tabs.firstOrNull { it.id == tab.parentId })?.url
+                save(
+                    app.dhaal.download.NetResponse(response.statusCode, response.headers, body, response.uri),
+                    // What a page made itself has a long address of its own that leads nowhere later.
+                    SaveRequest(MediaKind.File, if (response.uri.startsWith("http")) response.uri else response.uri.substringBefore(':') + ":", false, name.substringBeforeLast('.'), page, tab.private, h("Content-Type"), fileName = name),
+                    tab.session,
+                )
+                closeIfEmpty(tab, response.uri)
+                settleAddress(tab)
             }
 
             override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
@@ -705,7 +778,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
         s.historyDelegate = object : GeckoSession.HistoryDelegate {
             override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean>? {
-                if (tab.private || flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL == 0) return GeckoResult.fromValue(false)
+                if (tab.private || !url.startsWith("http") || flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL == 0) return GeckoResult.fromValue(false)
                 if (flags and GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR != 0) return GeckoResult.fromValue(false)
                 viewModelScope.launch(Dispatchers.IO) {
                     val old = dao.historyFor(url)
@@ -767,8 +840,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             val ok = runCatching { body.use { i -> f.outputStream().use { i.copyTo(it) } } }.isSuccess && (size == null || size == f.length())
             if (ok) {
                 events.tryEmit(BrowserEvent.OpenPdf(f, name, tab.private))
-                // A tab opened only for this PDF never showed a page: it would stay behind, empty.
-                withContext(Dispatchers.Main) { if (!tab.canGoBack && (tab.url == "about:blank" || tab.url == address) && tabs.size > 1) closeTab(tab.id) }
+                withContext(Dispatchers.Main) { closeIfEmpty(tab, address); settleAddress(tab) }
             }
             else {
                 f.delete()
@@ -783,27 +855,50 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun download(url: String, disposition: String?, mime: String?, private: Boolean) {
-        val app = getApplication<Application>()
-        // VPN on: Android's download manager can't use Tor, so Dhaal fetches it itself through Tor.
-        if (vpn.enabled) {
-            val name = URLUtil.guessFileName(url, disposition, mime)
+    /** A file on its way in, into Downloads; one that installs an app is asked about first. */
+    private fun save(first: app.dhaal.download.NetResponse, r: SaveRequest, from: GeckoSession?) {
+        val name = r.fileName.orEmpty()
+        val go = {
             withSavePermissions {
-                Downloads.start(SaveRequest(MediaKind.File, url, false, name.substringBeforeLast('.'), selected?.url, private, mime, fileName = name))
+                Downloads.startResponse(first, r)
                 events.tryEmit(BrowserEvent.Message("Downloading $name"))
             }
+        }
+        if (!app.dhaal.download.FileNames.installsApp(name, r.mime)) { go(); return }
+        val host = Uri.parse(r.referer ?: r.url).host.orEmpty().removePrefix("www.")
+        prompts.add(PendingPrompt.SaveApp(name, host, go) { first.close() }.also { it.from = if (from === selected?.session) from else null })
+    }
+
+    /** "Download link" and pictures written into the page itself (data:). */
+    fun download(url: String) {
+        val private = selected?.private == true
+        if (url.startsWith("data:", true)) {
+            val head = url.substring(5).substringBefore(',')
+            val bytes = runCatching {
+                val rest = url.substringAfter(',')
+                if (head.endsWith(";base64", true)) android.util.Base64.decode(Uri.decode(rest), android.util.Base64.DEFAULT) else Uri.decode(rest).toByteArray()
+            }.getOrNull() ?: return
+            val mime = head.substringBefore(';').ifEmpty { "text/plain" }
+            save(
+                app.dhaal.download.NetResponse(200, mapOf("Content-Type" to mime, "Content-Length" to "${bytes.size}"), bytes.inputStream(), "data:"),
+                SaveRequest(MediaKind.File, "data:", false, "", null, private, mime, fileName = Downloads.nameOf("data:", null, mime)), null,
+            )
             return
         }
-        runCatching {
-            val name = URLUtil.guessFileName(url, disposition, mime)
-            val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle(name)
-                .setMimeType(mime)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Dhaal/$name")
-            app.getSystemService(DownloadManager::class.java).enqueue(request)
-            events.tryEmit(BrowserEvent.Message("Downloading $name"))
-        }.onFailure { events.tryEmit(BrowserEvent.Message("Couldn't download this file")) }
+        if (!url.startsWith("http", true)) { events.tryEmit(BrowserEvent.Message("This can't be saved from here. Use the page's own download button.")); return }
+        val name = Downloads.nameOf(url, null, null)
+        val go = {
+            withSavePermissions {
+                Downloads.start(SaveRequest(MediaKind.File, url, false, name.substringBeforeLast('.'), selected?.url, private, null, fileName = name))
+                events.tryEmit(BrowserEvent.Message("Downloading $name"))
+            }
+        }
+        if (app.dhaal.download.FileNames.installsApp(name, null)) prompts.add(PendingPrompt.SaveApp(name, Uri.parse(url).host.orEmpty().removePrefix("www."), go) {}) else go()
+    }
+
+    /** A tab opened only for a file never showed a page: it would stay behind, empty. */
+    private fun closeIfEmpty(tab: Tab, address: String) {
+        if (!tab.canGoBack && (tab.url == "about:blank" || tab.url == address) && tabs.size > 1) closeTab(tab.id)
     }
 
     override fun onCleared() {

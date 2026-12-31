@@ -117,6 +117,11 @@ sealed class PendingPrompt {
         override fun cancel() = onAnswer(null, 0)
     }
 
+    /** Saving [name] would let it install a program: asked first. */
+    class SaveApp(val name: String, val host: String, val go: () -> Unit, private val drop: () -> Unit) : PendingPrompt() {
+        override fun cancel() = drop()
+    }
+
     /** Long-press on a link or image. */
     class LinkMenu(val link: String?, val src: String?, val title: String?, val type: Int) : PendingPrompt() {
         override fun cancel() {}

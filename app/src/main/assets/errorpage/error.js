@@ -25,6 +25,7 @@
     httpsonly: ['🔒', 'No secure version of this site', `${site} doesn't offer a secure (HTTPS) connection, and Dhaal opens secure pages only. You can allow insecure sites in Settings → Privacy.`, false],
     unsafe: ['⛔', 'Deceptive or harmful site', `${site} is reported as unsafe (phishing or malware). The page was not opened.`, false],
     redirect: ['🔁', 'This page keeps redirecting', `${site} sends the browser round in a loop. Clearing this site's cookies often fixes it.`, true],
+    crash: ['💥', 'This page keeps crashing', `${site} stopped working twice in a row, so Dhaal didn't open it again by itself.`, true],
     cut: ['📄', "The PDF didn't arrive completely", `The connection to ${site} broke before the whole file was here. Try again.`, true],
     content: ['📄', "This page can't be shown", `${site} sent something Dhaal can't display (damaged or an unsupported type).`, true],
     address: ['❓', "That address doesn't work", "It isn't a web address Dhaal can open. Check it, or type words to search instead.", false],

@@ -82,7 +82,7 @@ fun tileColors(seed: String) = tilePairs[(seed.hashCode() and 0x7fffffff) % tile
 /** "en.m.wikipedia.org" → "wikipedia", "news.bbc.co.uk" → "bbc". */
 fun siteName(host: String): String {
     val parts = host.split('.').filter { it.isNotEmpty() }
-    if (parts.size < 2) return host
+    if (parts.size < 2 || host.all { it.isDigit() || it == '.' || it == ':' }) return host
     val sld = setOf("co", "com", "org", "net", "gov", "ac", "edu")
     return if (parts.size >= 3 && parts[parts.size - 2] in sld) parts[parts.size - 3] else parts[parts.size - 2]
 }
@@ -90,7 +90,7 @@ fun siteName(host: String): String {
 /** "en.m.wikipedia.org" → "wikipedia.org", "news.bbc.co.uk" → "bbc.co.uk". */
 fun baseDomain(host: String): String {
     val parts = host.split('.').filter { it.isNotEmpty() }
-    if (parts.size < 3) return host
+    if (parts.size < 3 || host.all { it.isDigit() || it == '.' || it == ':' }) return host
     val sld = setOf("co", "com", "org", "net", "gov", "ac", "edu")
     val n = if (parts[parts.size - 2] in sld) 3 else 2
     return parts.takeLast(n).joinToString(".")

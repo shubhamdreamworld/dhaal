@@ -279,6 +279,7 @@ fun PromptHost(vm: BrowserViewModel, onPickFiles: (PendingPrompt.File) -> Unit) 
                     context.shareText(target.orEmpty())
                     done()
                 }
+                if (p.link?.startsWith("http", true) == true) MenuRow(Icons.Rounded.Download, "Download link") { vm.download(p.link); done() }
                 // A long-pressed video or song: the Save sheet, with this one first.
                 if (p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO || p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO) {
                     val audio = p.type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO
@@ -293,7 +294,7 @@ fun PromptHost(vm: BrowserViewModel, onPickFiles: (PendingPrompt.File) -> Unit) 
                         // Through Dhaal itself (the page's login and referrer, into the gallery);
                         // Android's download manager has neither and social sites refuse it.
                         if (p.src.startsWith("http")) vm.saveMedia(app.dhaal.download.SaveRequest(app.dhaal.download.MediaKind.Photo, p.src, false, "", vm.selected?.url, private))
-                        else vm.download(p.src, null, null, private)
+                        else vm.download(p.src)
                         done()
                     }
                     MenuRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open image in new tab") { vm.newTab(p.src, private = vm.selected?.private == true); done() }

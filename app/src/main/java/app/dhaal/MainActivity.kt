@@ -72,6 +72,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        vm.start(fresh = savedInstanceState == null)
         if (savedInstanceState == null) arrive(intent)
         (application as DhaalApp).runtime.activityDelegate = GeckoRuntime.ActivityDelegate { ask ->
             GeckoResult<Intent>().also { engineWaits = it; forEngine.launch(androidx.activity.result.IntentSenderRequest.Builder(ask.intentSender).build()) }
@@ -82,6 +83,7 @@ class MainActivity : FragmentActivity() {
                 when (e) {
                     is BrowserEvent.OpenExternal -> askExternal = e.intent
                     is BrowserEvent.OpenPdf -> app.dhaal.pdf.PdfActivity.open(this@MainActivity, e.file, e.name, e.private)
+                    BrowserEvent.Leave -> moveTaskToBack(true)
                     is BrowserEvent.Message -> Toast.makeText(this@MainActivity, e.text, Toast.LENGTH_SHORT).show()
                     is BrowserEvent.AndroidPermissions -> { pendingPermission?.invoke(false); pendingPermission = e.onResult; permissionsAsked = SystemClock.elapsedRealtime(); askPermissions.launch(e.permissions) }
                 }
@@ -197,7 +199,7 @@ class MainActivity : FragmentActivity() {
             else -> null
         } ?: return
         val url = Regex("https?://\\S+").find(text)?.value
-        if (url != null) vm.newTab(url) else { vm.newTab(); vm.load(text) }
+        if (url != null) vm.newTab(url).fromApp = intent.action == Intent.ACTION_VIEW else { vm.newTab(); vm.load(text) }
     }
 
     /** Shape of the PiP window: the video's own aspect ratio (Android allows 1:2.39 to 2.39:1). */
@@ -264,9 +266,8 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // "Clear data when closing Dhaal": only when the user really leaves (not on rotation).
         if (isFinishing && vm.prefs.value.clearOnExit) {
-            (application as DhaalApp).runtime.storageController.clearData(StorageController.ClearFlags.ALL)
-            val db = BrowserDb.get(this).dao()
-            lifecycleScope.launch(Dispatchers.IO) { db.clearHistorySince(0); db.clearTabs() }
+            val app = application as DhaalApp
+            app.scope.launch { app.forget() }
         }
         super.onDestroy()
     }

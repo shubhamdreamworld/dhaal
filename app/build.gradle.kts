@@ -32,6 +32,12 @@ android {
         targetSdk = 36
         versionCode = 7
         versionName = "0.3.0"
+        manifestPlaceholders["label"] = "Dhaal"
+        // -PphoneTest: a copy that lives beside the real Dhaal on a phone, for trying things out.
+        if (project.hasProperty("phoneTest")) {
+            applicationIdSuffix = ".test"
+            manifestPlaceholders["label"] = "Dhaal test"
+        }
     }
 
     // GeckoView ships native code for every CPU (~90 MB each): one APK per CPU for releases,

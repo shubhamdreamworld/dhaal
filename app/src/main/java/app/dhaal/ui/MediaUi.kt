@@ -294,14 +294,14 @@ fun DownloadsPage(onPhoneDownloads: () -> Unit, onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text("Nothing saved yet", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "On a page with a video or a song, tap the download button in the address bar, or Menu → Save video / audio / photo. Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}, photos to Pictures/${StoreTarget.FOLDER}.",
+                        "Files you download from websites show up here. To save a video or a song, tap the download button in the address bar. Videos go to Movies/${StoreTarget.FOLDER}, music to Music/${StoreTarget.FOLDER}, photos to Pictures/${StoreTarget.FOLDER}, other files to Downloads/${StoreTarget.FOLDER}.",
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(12.dp))
                     TextButton(onClick = onPhoneDownloads) { Text("All downloads on the phone") }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 72.dp)) {
                 items(Downloads.jobs, key = { it.id }) { j -> JobRow(j, onOpen = { if (!Downloads.open(context, j)) android.widget.Toast.makeText(context, "No app on the phone opens this file", android.widget.Toast.LENGTH_SHORT).show() }, onShare = { Downloads.share(context, j) }) }
             }
         }
@@ -310,6 +310,20 @@ fun DownloadsPage(onPhoneDownloads: () -> Unit, onBack: () -> Unit) {
 
 @Composable
 private fun JobRow(j: SaveJob, onOpen: () -> Unit, onShare: () -> Unit) {
+    var ask by remember(j.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    if (ask) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text("Remove “${j.name}”?") },
+        text = { Text("Take it off this list and keep the file, or delete the file from your phone.") },
+        confirmButton = {
+            TextButton(onClick = {
+                ask = false
+                if (!Downloads.deleteFile(context, j)) android.widget.Toast.makeText(context, "Android didn't let Dhaal delete this file. Use the Files app.", android.widget.Toast.LENGTH_LONG).show()
+            }) { Text("Delete file", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { ask = false; Downloads.remove(j) }) { Text("Keep file") } },
+    )
     val scheme = MaterialTheme.colorScheme
     val icon: ImageVector = when {
         j.mime.startsWith("image/") || j.request?.kind == MediaKind.Photo -> Icons.Rounded.Image
@@ -347,8 +361,8 @@ private fun JobRow(j: SaveJob, onOpen: () -> Unit, onShare: () -> Unit) {
             j.active -> IconButton(onClick = { Downloads.cancel(j) }) { Icon(Icons.Rounded.Close, "Cancel") }
             else -> {
                 if (j.state == SaveState.Done) IconButton(onClick = onShare) { Icon(Icons.Rounded.Share, "Share") }
-                if ((j.state == SaveState.Failed || j.state == SaveState.Cancelled) && j.request != null) IconButton(onClick = { Downloads.retry(j) }) { Icon(Icons.Rounded.Refresh, "Retry") }
-                IconButton(onClick = { Downloads.remove(j) }) { Icon(Icons.Rounded.Close, "Remove from the list (the file stays)") }
+                if ((j.state == SaveState.Failed || j.state == SaveState.Cancelled) && j.canRetry) IconButton(onClick = { Downloads.retry(j) }) { Icon(Icons.Rounded.Refresh, "Retry") }
+                IconButton(onClick = { if (j.state == SaveState.Done && j.uri != null) ask = true else Downloads.remove(j) }) { Icon(Icons.Rounded.Close, "Remove ${j.name}") }
             }
         }
     }

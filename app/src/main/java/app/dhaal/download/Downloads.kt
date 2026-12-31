@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import app.dhaal.pdf.PdfActivity
+import app.dhaal.reader.ReaderActivity
 import app.dhaal.DhaalApp
 import app.dhaal.shareOut
 import kotlinx.coroutines.CancellationException
@@ -99,10 +100,12 @@ class SaveJob(val id: Long, val request: SaveRequest?, name: String, val created
 
     val active: Boolean get() = state == SaveState.Queued || state == SaveState.Waiting || state == SaveState.Running || state == SaveState.Saving
     val private: Boolean get() = request?.private == true
+    /** The file can be asked for again (not one the page made itself, which is gone with the page). */
+    val canRetry: Boolean get() = request?.url?.startsWith("http", true) == true
 }
 
 /**
- * Dhaal's downloads of videos and music (and of ordinary files while the VPN is on): a short
+ * Dhaal's downloads: videos and music, and every ordinary file. A short
  * list on the phone (downloads.json, only for normal tabs: private-tab downloads are listed
  * until Dhaal closes), the work on a background thread, progress in a notification
  * ([DownloadService]) and the files in Downloads/Dhaal.
@@ -153,8 +156,8 @@ object Downloads {
                 job.message = o.optString("message")
                 if (job.active) {
                     job.state = SaveState.Failed
-                    job.message = "Stopped when Dhaal was closed. Tap Retry."
-                    if (job.request != null) interrupted += job
+                    job.message = if (job.canRetry) "Stopped when Dhaal was closed. Tap Retry." else "Stopped when Dhaal was closed. Open the page and download it again."
+                    if (job.canRetry) interrupted += job
                 }
                 job.uri = o.optString("uri").ifEmpty { null }?.let(Uri::parse)
                 job.mime = o.optString("mime")
@@ -202,22 +205,39 @@ object Downloads {
         return job
     }
 
-    /** An ordinary file the page started (a download link) while the VPN is on: Gecko already fetched it through Tor. */
-    fun startResponse(body: InputStream, name: String, mime: String?, total: Long, private: Boolean): SaveJob {
-        val job = SaveJob(newId(), null, name, System.currentTimeMillis())
-        job.total = total.coerceAtLeast(0)
+    /**
+     * An ordinary file the page started: [first] is the answer the engine already has, so it comes
+     * with the page's login, through Tor when the VPN is on, and also over plain http. (Until 0.3.0
+     * Android's download manager asked for it again: without the login, and never over http.)
+     * It doesn't wait for a free slot: its bytes are on their way.
+     */
+    fun startResponse(first: NetResponse, r: SaveRequest): SaveJob {
+        val job = SaveJob(newId(), r, r.fileName ?: "Download", System.currentTimeMillis())
         jobs.add(0, job)
-        launch(job) {
-            body.use { input ->
-                val target = StoreTarget.create(app, name, mime?.substringBefore(';')?.trim()?.ifEmpty { null } ?: "application/octet-stream")
-                finishInto(job, target) { target.output().use { out -> copy(input, out, job) } }
-            }
-        }
+        launch(job, wait = false) { first.use { saveNamed(job, r, it, job.name) } }
         return job
     }
 
+    fun nameOf(url: String, disposition: String?, mime: String?): String {
+        val m = android.webkit.MimeTypeMap.getSingleton()
+        return FileNames.of(url, disposition, mime, m::getExtensionFromMimeType, m::getMimeTypeFromExtension)
+    }
+
+    /** [res] into Downloads under [name], as it is. */
+    private suspend fun saveNamed(job: SaveJob, r: SaveRequest, res: NetResponse, name: String) {
+        job.name = name
+        job.total = res.total.coerceAtLeast(0)
+        if (job.total > 0 && !roomFor(job.total)) throw SaveException("Not enough space: this file needs ${MediaTypes.size(job.total)}.")
+        val mime = FileNames.mime(name, res.mime ?: r.mime, android.webkit.MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+        val target = StoreTarget.create(app, name, mime)
+        finishInto(job, target) { target.output().use { out -> if (job.canRetry) copyResuming(res, out, job, origin(r)) else copy(res.body, out, job) } }
+    }
+
+    private fun roomFor(bytes: Long): Boolean =
+        runCatching { StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes > bytes }.getOrDefault(true)
+
     fun retry(job: SaveJob) {
-        val r = job.request ?: return
+        val r = job.request?.takeIf { job.canRetry } ?: return
         jobs.remove(job)
         start(r)
         save()
@@ -236,6 +256,17 @@ object Downloads {
         save()
     }
 
+    /** Deletes the saved file itself and takes it off the list; false when Android won't let go of it. */
+    fun deleteFile(context: Context, job: SaveJob): Boolean {
+        val uri = job.uri ?: return false
+        val gone = runCatching {
+            context.contentResolver.delete(uri, null, null) > 0 ||
+                context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns._ID), null, null, null)?.use { it.count == 0 } != false
+        }.getOrDefault(false)
+        if (gone) remove(job)
+        return gone
+    }
+
     fun clearFinished() {
         jobs.removeAll { !it.active }
         save()
@@ -243,12 +274,19 @@ object Downloads {
 
     /** Opens a saved file in the app the phone uses for it. */
     fun open(context: Context, job: SaveJob): Boolean {
-        val uri = job.uri ?: return false
-        if (job.mime == "application/pdf") return runCatching { PdfActivity.open(context, uri) }.isSuccess
-        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, job.mime.ifEmpty { "*/*" })
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val i = viewing(context, job) ?: return false
         return runCatching { context.startActivity(i) }.isSuccess
     }
+
+    /** PDFs and books in Dhaal's own screens, anything else in the app the phone uses for it. */
+    fun viewing(context: Context, job: SaveJob): Intent? {
+        val uri = job.uri ?: return null
+        if (job.mime == "application/pdf" || FileNames.ext(job.name) == "pdf") return PdfActivity.viewing(context, uri, job.private)
+        if (FileNames.ext(job.name) in books) return ReaderActivity.viewing(context, uri, job.private)
+        return Intent(Intent.ACTION_VIEW).setDataAndType(uri, job.mime.ifEmpty { "*/*" })
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    private val books = setOf("epub", "kepub", "mobi", "azw3", "azw", "fb2", "cbz")
 
     fun share(context: Context, job: SaveJob): Boolean {
         val uri = job.uri ?: return false
@@ -257,16 +295,13 @@ object Downloads {
         return context.shareOut(i)
     }
 
-    private fun launch(job: SaveJob, block: suspend () -> Unit) {
+    private fun launch(job: SaveJob, wait: Boolean = true, block: suspend () -> Unit) {
         save()
         runCatching { ContextCompat.startForegroundService(app, Intent(app, DownloadService::class.java)) }
         job.work = scope.launch {
             try {
-                slots.withPermit {
-                    job.state = SaveState.Running
-                    job.message = ""
-                    block()
-                }
+                val go = suspend { job.state = SaveState.Running; job.message = ""; block() }
+                if (wait) slots.withPermit { go() } else go()
             } catch (e: CancellationException) {
                 job.state = SaveState.Cancelled
                 job.message = ""
@@ -275,7 +310,7 @@ object Downloads {
                 job.message = e.message.orEmpty()
             } catch (e: java.io.IOException) {
                 job.state = SaveState.Failed
-                job.message = if (lowOnSpace()) "Not enough space on the phone." else "The connection broke. Tap Retry."
+                job.message = if (lowOnSpace()) "Not enough space on the phone." else if (job.canRetry) "The connection broke. Tap Retry." else "The connection broke. Open the page and download it again."
             } catch (e: Exception) {
                 android.util.Log.w("Dhaal", "download failed", e)
                 job.state = SaveState.Failed
@@ -442,13 +477,15 @@ object Downloads {
         running(job)
         res.use {
             if (!res.ok) throw Net.httpError(res.status)
-            val mime = res.mime?.substringBefore(';')?.trim()?.takeIf { it.startsWith("video/") || it.startsWith("audio/") } ?: r.mime
-            job.total = res.total.coerceAtLeast(0)
             if (r.fileName != null) {
-                val target = StoreTarget.create(app, r.fileName, res.mime?.substringBefore(';')?.trim()?.ifEmpty { null } ?: r.mime ?: "application/octet-stream")
-                finishInto(job, target) { target.output().use { out -> copyResuming(res, out, job, origin(r)) } }
+                val html = FileNames.bare(res.mime) == "text/html"
+                // Asked for again after the login or the link ran out: a page comes instead.
+                if (html && r.mime != null && FileNames.bare(r.mime) != "text/html") throw SaveException("The site sent a page instead of the file. Open the page and download it again.")
+                saveNamed(job, r, res, nameOf(res.url, res.header("Content-Disposition"), res.mime ?: r.mime))
                 return
             }
+            val mime = res.mime?.substringBefore(';')?.trim()?.takeIf { it.startsWith("video/") || it.startsWith("audio/") } ?: r.mime
+            job.total = res.total.coerceAtLeast(0)
             if (!wantSound) {
                 val ext = MediaTypes.extFor(res.url, mime)
                 job.name = MediaTypes.fileName(r.title, r.url, ext, r.audioOnly)
@@ -654,7 +691,9 @@ object Downloads {
             res = Net.open(first.url, o, got..Long.MAX_VALUE, onWait = waiting(job))
             running(job)
             val from = res.header("Content-Range")?.substringAfter("bytes ", "")?.substringBefore('-')?.trim()?.toLongOrNull()
-            if (res.status != 206 || from != got) {
+            // Nothing had arrived yet: a server that can't continue may simply start again.
+            if (got == 0L && res.status == 200) { job.message = ""; continue }
+            if (res.status != 206 || from != got || res.total.let { it > 0 && it != total }) {
                 res.close()
                 throw SaveException("The connection broke and this site can't continue a download. Tap Retry.")
             }
@@ -763,9 +802,12 @@ object Downloads {
     private class RangeStream(private val input: InputStream, from: Long, private var n: Long) : InputStream() {
         init {
             var skip = from
-            while (skip > 0) { val s = input.skip(skip); if (s <= 0) { if (input.read() < 0) break else skip-- } else skip -= s }
+            val away = ByteArray(32 * 1024)
+            while (skip > 0) { val s = input.read(away, 0, minOf(skip, away.size.toLong()).toInt()); if (s < 0) break; skip -= s }
         }
-        override fun read(): Int = if (n <= 0) -1 else input.read().also { if (it >= 0) n-- }
+        // Never the engine's own one-byte read(): it gives wrong bytes.
+        private val one = ByteArray(1)
+        override fun read(): Int = if (read(one, 0, 1) < 1) -1 else one[0].toInt() and 0xff
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (n <= 0) return -1
             val r = input.read(b, off, minOf(len.toLong(), n).toInt())

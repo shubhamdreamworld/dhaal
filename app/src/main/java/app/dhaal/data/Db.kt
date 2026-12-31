@@ -93,6 +93,14 @@ interface BrowserDao {
 
     @Upsert
     suspend fun saveTabs(tabs: List<TabEntity>)
+
+    /** In one go: ended in between, Dhaal would open with no tabs. */
+    @androidx.room.Transaction
+    suspend fun replaceTabs(tabs: List<TabEntity>) { clearTabs(); saveTabs(tabs) }
+
+    /** Dhaal's own pages and empty windows, which versions up to 0.3.0 counted as sites. */
+    @Query("DELETE FROM history WHERE url NOT LIKE 'http%'")
+    suspend fun tidyHistory()
 }
 
 @Database(entities = [HistoryEntity::class, BookmarkEntity::class, TabEntity::class], version = 1, exportSchema = false)

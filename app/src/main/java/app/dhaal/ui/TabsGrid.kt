@@ -81,6 +81,13 @@ fun TabsGrid(vm: BrowserViewModel, onTidy: () -> Unit = {}, onDismiss: () -> Uni
     val normalCount = vm.tabs.count { !it.private }
     val privateCount = vm.tabs.count { it.private }
     val scheme = MaterialTheme.colorScheme
+    // Opens at the tab you are on, not at the oldest one.
+    val at = remember(privateMode) { list.indexOfFirst { it.id == vm.selectedId }.let { if (it < 0) list.lastIndex else it }.coerceAtLeast(0) }
+    val grid = androidx.compose.runtime.key(privateMode) { androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialFirstVisibleItemIndex = if (at < 4) 0 else at / 2 * 2 - 2) }
+    // Undo stays in reach for a while after closing something here.
+    var undo by remember { mutableStateOf<String?>(null) }
+    fun closing(what: String) { undo = if (privateMode) null else what }
+    LaunchedEffect(vm.closed.size, undo) { if (undo != null) { kotlinx.coroutines.delay(10_000); undo = null } }
     BackHandler { onDismiss() }
     Surface(Modifier.fillMaxSize(), color = scheme.background) {
         CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
@@ -110,13 +117,14 @@ fun TabsGrid(vm: BrowserViewModel, onTidy: () -> Unit = {}, onDismiss: () -> Uni
                         SegmentPill("Private · $privateCount", Icons.Rounded.Masks, privateMode, Color(0xFF9B6BFF), Modifier.weight(1f)) { privateMode = true }
                     }
                     LazyVerticalGrid(
-                        GridCells.Fixed(2),
+                        GridCells.Adaptive(150.dp),
+                        state = grid,
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        if (privateMode) item(span = { GridItemSpan(2) }, key = "private-note") {
+                        if (privateMode) item(span = { GridItemSpan(maxLineSpan) }, key = "private-note") {
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF9B6BFF).copy(alpha = 0.14f)).padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -129,7 +137,7 @@ fun TabsGrid(vm: BrowserViewModel, onTidy: () -> Unit = {}, onDismiss: () -> Uni
                                 )
                             }
                         }
-                        if (list.isEmpty()) item(span = { GridItemSpan(2) }, key = "empty") {
+                        if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                             Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(if (privateMode) Icons.Rounded.Masks else Icons.Rounded.Language, null, Modifier.size(56.dp), tint = scheme.primary)
                                 Spacer(Modifier.height(12.dp))
@@ -141,18 +149,31 @@ fun TabsGrid(vm: BrowserViewModel, onTidy: () -> Unit = {}, onDismiss: () -> Uni
                             TabCard(
                                 tab, selected = tab.id == vm.selectedId,
                                 onOpen = { vm.select(tab.id); onDismiss() },
-                                onClose = { vm.closeTab(tab.id) },
+                                onClose = { if (!tab.isNewTab) closing("Closed “${tab.title.ifBlank { siteName(tab.displayHost) }}”"); vm.closeByHand(tab.id) },
+                                load = { vm.loadPicture(tab) },
                                 modifier = Modifier.animateItem(fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow), placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow), fadeOutSpec = spring(stiffness = Spring.StiffnessMedium)),
                             )
                         }
                     }
                 }
-                // Bottom actions in thumb reach.
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Bottom actions in thumb reach, on a dark fade so the cards don't run into them.
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to scheme.background.copy(alpha = 0.94f), 1f to scheme.background))
+                        .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
                 ) {
-                    if (list.isNotEmpty()) TextButton(onClick = { vm.closeAll(privateMode) }) { Text("Close all") }
+                undo?.let { said ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHighest).padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(said, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { undo = null; vm.undoClose() }) { Text("Undo") }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (list.isNotEmpty()) TextButton(onClick = { closing(if (list.size == 1) "Closed 1 tab" else "Closed ${list.size} tabs"); vm.closeAll(privateMode) }) { Text("Close all") }
+                    else if (!privateMode && vm.closed.isNotEmpty() && undo == null) TextButton(onClick = { vm.undoClose() }) { Text("Reopen closed") }
                     Spacer(Modifier.weight(1f))
                     Row(
                         Modifier.height(56.dp).clip(RoundedCornerShape(28.dp))
@@ -165,6 +186,7 @@ fun TabsGrid(vm: BrowserViewModel, onTidy: () -> Unit = {}, onDismiss: () -> Uni
                         Spacer(Modifier.width(8.dp))
                         Text(if (privateMode) "Private tab" else "New tab", style = MaterialTheme.typography.labelLarge, color = Color.White)
                     }
+                }
                 }
             }
         }
@@ -184,7 +206,8 @@ private fun SegmentPill(label: String, icon: androidx.compose.ui.graphics.vector
 }
 
 @Composable
-private fun TabCard(tab: Tab, selected: Boolean, onOpen: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+private fun TabCard(tab: Tab, selected: Boolean, onOpen: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, load: suspend () -> Unit = {}) {
+    LaunchedEffect(tab) { load() }
     val dismiss = rememberSwipeToDismissBoxState()
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(dismiss.currentValue) {
@@ -222,7 +245,7 @@ private fun TabCard(tab: Tab, selected: Boolean, onOpen: () -> Unit, onClose: ()
             ) {
                 val (a, _) = tileColors(tab.displayHost)
                 Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(a), contentAlignment = Alignment.Center) {
-                    Text(siteName(tab.displayHost).firstOrNull()?.uppercase() ?: "+", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(if (tab.isNewTab) "+" else siteName(tab.displayHost).firstOrNull()?.uppercase() ?: "+", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(

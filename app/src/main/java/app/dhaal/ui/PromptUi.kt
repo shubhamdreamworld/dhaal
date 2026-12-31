@@ -173,6 +173,13 @@ fun EnginePrompt(p: PendingPrompt, host: String, onFiles: (PendingPrompt.File) -
                 }
             }
         }
+        is PendingPrompt.SaveApp -> AlertDialog(
+            onDismissRequest = { p.cancel(); done() },
+            title = { Text("Download an app?") },
+            text = { Text("“${p.name}” from ${p.host.ifEmpty { "this site" }} can install an app on your phone. Apps from websites are a common way to get a virus. Keep it only if you trust the site.") },
+            confirmButton = { TextButton(onClick = { p.go(); done() }) { Text("Download") } },
+            dismissButton = { TextButton(onClick = { p.cancel(); done() }) { Text("Cancel") } },
+        )
         is PendingPrompt.LinkMenu -> Unit // the browser's own ([PromptHost])
     }
 }

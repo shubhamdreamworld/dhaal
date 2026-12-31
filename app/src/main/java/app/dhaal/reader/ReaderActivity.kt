@@ -192,6 +192,15 @@ class ReaderActivity : ComponentActivity(), Reads {
             return Opened(f, f.name, Formats.ofName(f.name) ?: "html", i.getStringExtra(EXTRA_TITLE) ?: f.name, null)
         }
         val uri = i.data ?: (i.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri) ?: return null
+        // From a private tab: read from a copy that goes with the window, never put in the library.
+        if (private) {
+            val name = runCatching { contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: "Book.epub"
+            val f = File(File(cacheDir, "articles").apply { mkdirs() }, "private-${System.nanoTime()}.${name.substringAfterLast('.')}")
+            val ok = withContext(Dispatchers.IO) { runCatching { contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } } }.isSuccess }
+            if (!ok) { f.delete(); Toast.makeText(this, "This file can't be read any more", Toast.LENGTH_LONG).show(); return null }
+            tempFile = f
+            return Opened(f, name, Formats.ofName(name) ?: "epub", name.substringBeforeLast('.'), null)
+        }
         val b = runCatching { library.import(uri) }.getOrNull()
         if (b == null) { Toast.makeText(this, "Dhaal can't open this kind of file", Toast.LENGTH_LONG).show(); return null }
         bookId = b.id
@@ -481,6 +490,9 @@ class ReaderActivity : ComponentActivity(), Reads {
         /** A window for a book or article opened inside Dhaal; [id] tells it from the others. */
         fun inside(context: Context, id: String): Intent =
             Intent(context, ReaderActivity::class.java).setData(Uri.fromParts("dhaal-book", id, null)).putExtra(Windows.INSIDE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        fun viewing(context: Context, uri: Uri, private: Boolean = false): Intent =
+            inside(context, "$uri").setData(uri).putExtra(EXTRA_PRIVATE, private).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
         fun open(context: Context, bookId: Long) = context.startActivity(inside(context, "$bookId").putExtra(EXTRA_BOOK_ID, bookId))
     }

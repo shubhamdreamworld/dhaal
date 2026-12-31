@@ -6,6 +6,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.dhaal.browser.PrivacyLockdown
 import app.dhaal.data.Prefs
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
@@ -17,6 +19,25 @@ class DhaalApp : Application() {
 
     /** The built-in Tor VPN; lives as long as the process so the tunnel survives screen changes. */
     val vpn by lazy { app.dhaal.browser.Vpn(this, runtime).also { it.install() } }
+
+    /** Work that must finish even when the screen that started it has closed. */
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private val forgetting = kotlinx.coroutines.sync.Mutex()
+
+    /** "Clear data when closing": logins, site data, cache, history and open tabs. */
+    suspend fun forget() = forgetting.withLock {
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        runtime.storageController.clearData(org.mozilla.geckoview.StorageController.ClearFlags.ALL)
+            .accept({ done.complete(Unit) }, { done.complete(Unit) })
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val dao = app.dhaal.data.BrowserDb.get(this@DhaalApp).dao()
+            dao.clearHistorySince(0)
+            dao.clearTabs()
+            app.dhaal.browser.TabFiles(this@DhaalApp).clear()
+        }
+        kotlinx.coroutines.withTimeoutOrNull(5_000) { done.await() }
+        Unit
+    }
 
     private val aiLazy = lazy { app.dhaal.ai.DhaalAi(this) }
     /** On-device AI (built-in Gemini Nano or Dhaal's downloadable model). */
