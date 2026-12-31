@@ -47,6 +47,8 @@ object FileNames {
     fun mime(name: String, sent: String?, mimeOf: (String) -> String?): String =
         ext(name).takeIf { it.isNotEmpty() }?.let(mimeOf) ?: bare(sent).takeIf { '/' in it && '*' !in it } ?: "application/octet-stream"
 
+    /** A page's title as a file name. */
+    fun safe(title: String): String = cut(clean(title)).ifBlank { "Page" }
     private fun clean(name: String) = name.replace(unsafe, " ").replace(Regex("\\s+"), " ").trim().trimStart('.', ' ').trimEnd('.', ' ')
 
     private fun cut(name: String): String {

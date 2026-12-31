@@ -122,8 +122,8 @@ fun ToolsSheet(
 
             // ---- the tools ----
             val vpnLabel = when (vpn) { VpnStatus.On -> "VPN on"; VpnStatus.Connecting -> "Connecting"; else -> "VPN" }
-            val tools = listOf(
-                Triple(Tool.Ask, Icons.Rounded.AutoAwesome, "Ask AI"),
+            val tools = listOfNotNull(
+                Triple(Tool.Ask, Icons.Rounded.AutoAwesome, "Ask AI").takeIf { app.dhaal.ai.DhaalAi.on(androidx.compose.ui.platform.LocalContext.current) },
                 Triple(Tool.Share, Icons.Rounded.Share, "Share"),
                 Triple(Tool.Bookmark, if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (bookmarked) "Saved" else "Bookmark"),
                 Triple(Tool.Find, Icons.Rounded.FindInPage, "Find"),
@@ -137,6 +137,7 @@ fun ToolsSheet(
                     row.forEach { (tool, icon, label) ->
                         ToolButton(icon, label, lit = tool == Tool.Bookmark && bookmarked || tool == Tool.Vpn && vpn == VpnStatus.On, Modifier.weight(1f)) { onTool(tool) }
                     }
+                    if (row.size < 4) Spacer(Modifier.weight((4 - row.size).toFloat()))
                 }
             }
             Spacer(Modifier.height(10.dp))

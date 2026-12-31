@@ -199,6 +199,7 @@ class MainActivity : FragmentActivity() {
             else -> null
         } ?: return
         val url = Regex("https?://\\S+").find(text)?.value
+        if (url != null && intent.getBooleanExtra(app.dhaal.ui.HomeShortcut.EXTRA, false)) { vm.openOnce(url); return }
         if (url != null) vm.newTab(url).fromApp = intent.action == Intent.ACTION_VIEW else { vm.newTab(); vm.load(text) }
     }
 

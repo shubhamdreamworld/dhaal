@@ -23,15 +23,16 @@ enum class SmartAction(val label: String) {
          * not (an article with a clip in it is still an article first). [article]: page.js counted
          * enough running text.
          */
-        fun of(url: String, newTab: Boolean, playing: Boolean, found: Boolean, article: Boolean): SmartAction = when {
+        fun of(url: String, newTab: Boolean, playing: Boolean, found: Boolean, article: Boolean, ai: Boolean = true): SmartAction = when {
             newTab -> Tools
             playing || YtUrl.isVideoPage(url) || MediaTypes.isSocial(url) -> Save
             article -> Read
             found -> Save
-            else -> Ask
+            ai -> Ask
+            else -> Tools
         }
 
-        fun of(tab: Tab): SmartAction =
-            of(tab.url, tab.isNewTab, tab.media?.playing == true, tab.mediaFound > 0 || tab.media != null, tab.article)
+        fun of(tab: Tab, ai: Boolean = true): SmartAction =
+            of(tab.url, tab.isNewTab, tab.media?.playing == true, tab.mediaFound > 0 || tab.media != null, tab.article, ai)
     }
 }

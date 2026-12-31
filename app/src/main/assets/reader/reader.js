@@ -492,7 +492,7 @@ function openHighlight(cfi, focusNote) {
         <div class="themes" id="h-colors"></div>
         <div class="label">Note</div><textarea id="h-note" placeholder="Write a note…"></textarea>
         <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">
-          <button class="chipbtn" id="h-ai">✦ Explain</button>
+          ${init.ai === false ? '' : '<button class="chipbtn" id="h-ai">✦ Explain</button>'}
           <button class="chipbtn" id="h-copy">Copy</button>
           <button class="chipbtn" id="h-del">Delete</button>
         </div>`
@@ -515,7 +515,7 @@ function openHighlight(cfi, focusNote) {
     note.value = m.note || ''
     let t
     note.oninput = () => { clearTimeout(t); t = setTimeout(() => { m.note = note.value; saveMark(m) }, 400) }
-    body.querySelector('#h-ai').onclick = () => openAi('explain', m.text)
+    if (init.ai !== false) body.querySelector('#h-ai').onclick = () => openAi('explain', m.text)
     body.querySelector('#h-copy').onclick = () => { send({ type: 'copy', text: m.text }); toast('Copied') }
     body.querySelector('#h-del').onclick = () => {
         view.deleteAnnotation({ value: m.cfi })
@@ -798,7 +798,7 @@ function changed() {
 $('#b-more').onclick = () => {
     const body = openSheet('More')
     const items = [
-        ['ai', 'Summarize this chapter', () => summarizeChapter()],
+        ...(init.ai === false ? [] : [['ai', 'Summarize this chapter', () => summarizeChapter()]]),
         ['scroll', autoTimer ? 'Stop auto-scroll' : 'Auto-scroll', () => { closeSheet(); toggleAuto() }],
         ['start', 'Go to the beginning', () => { closeSheet(); view.goToTextStart?.() ?? view.goTo(0) }],
         ['info', 'About this book', () => showInfo()],

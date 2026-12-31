@@ -180,6 +180,13 @@ fun EnginePrompt(p: PendingPrompt, host: String, onFiles: (PendingPrompt.File) -
             confirmButton = { TextButton(onClick = { p.go(); done() }) { Text("Download") } },
             dismissButton = { TextButton(onClick = { p.cancel(); done() }) { Text("Cancel") } },
         )
+        is PendingPrompt.Slow -> AlertDialog(
+            onDismissRequest = { p.cancel(); done() },
+            title = { Text("This page is not responding") },
+            text = { Text("Something on ${p.host} has kept it busy for a while. Wait a little longer, or stop it; the page may then work only partly.") },
+            confirmButton = { TextButton(onClick = { p.say(true); done() }) { Text("Stop it") } },
+            dismissButton = { TextButton(onClick = { p.cancel(); done() }) { Text("Wait") } },
+        )
         is PendingPrompt.LinkMenu -> Unit // the browser's own ([PromptHost])
     }
 }

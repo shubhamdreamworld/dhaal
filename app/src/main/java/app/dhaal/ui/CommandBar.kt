@@ -149,9 +149,10 @@ fun CommandBar(
     }
     BackHandler { onDismiss() }
 
+    val ai = app.dhaal.ai.DhaalAi.on(context)
     // Commands that make sense here, filtered by what follows the "/".
     val needle = q.removePrefix("/").lowercase()
-    val builtIn = Command.entries.filter { (!it.needsPage || !current.isNewTab) && !(it == Command.UseAsApp && current.appMode) }
+    val builtIn = Command.entries.filter { (!it.needsPage || !current.isNewTab) && !(it == Command.UseAsApp && current.appMode) && (ai || it != Command.Ai && it != Command.Summarize) }
         .filter { needle.isEmpty() || it.slash.startsWith(needle) || it.label.lowercase().contains(needle) }
     val extras = extraCommands.filter { needle.isEmpty() || it.slash.startsWith(needle) || it.label.lowercase().contains(needle) }
     // Open tabs whose title or address matches what you typed.
@@ -188,7 +189,7 @@ fun CommandBar(
                         Spacer(Modifier.width(12.dp))
                         Box(Modifier.weight(1f)) {
                             if (text.isEmpty()) Text(
-                                if (private) "Search privately, or type / for actions" else "Search, ask AI, or type / for actions",
+                                if (private || !ai) (if (private) "Search privately, or type / for actions" else "Search, or type / for actions") else "Search, ask AI, or type / for actions",
                                 style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             BasicTextField(
@@ -210,7 +211,7 @@ fun CommandBar(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    QuickAction(Icons.Rounded.AutoAwesome, "Ask AI", accent = true) { onDismiss(); onCommand(Command.Ai) }
+                    if (ai) QuickAction(Icons.Rounded.AutoAwesome, "Ask AI", accent = true) { onDismiss(); onCommand(Command.Ai) }
                     // Reads the clipboard only when tapped, so Android's "pasted" notice is expected.
                     QuickAction(Icons.Rounded.ContentPaste, "Paste") {
                         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
@@ -238,7 +239,7 @@ fun CommandBar(
                         }
                     } else {
                         // Ask the AI: the second most common thing after going somewhere.
-                        item { AskRow(q) { onDismiss(); onAskAi(q) } }
+                        if (ai) item { AskRow(q) { onDismiss(); onAskAi(q) } }
                         if (tabMatches.isNotEmpty()) {
                             item { SectionLabel("Switch to tab") }
                             items(tabMatches, key = { "t" + it.id }) { t -> TabRow(t) { vm.select(t.id); onDismiss() } }

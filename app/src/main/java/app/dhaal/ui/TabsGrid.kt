@@ -96,7 +96,7 @@ fun TabsGrid(vm: BrowserViewModel, onTidy: () -> Unit = {}, onDismiss: () -> Uni
                     // Header: title, Tidy (AI), Done.
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (privateMode) "Private" else "Tabs", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                        if (!privateMode && list.count { !it.isNewTab } >= 3) Row(
+                        if (!privateMode && list.count { !it.isNewTab } >= 3 && app.dhaal.ai.DhaalAi.on(androidx.compose.ui.platform.LocalContext.current)) Row(
                             Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Nova.Accent.copy(alpha = 0.22f))
                                 .clickable(onClick = onTidy).padding(horizontal = 14.dp)
                                 .semantics { contentDescription = "Tidy tabs with Dhaal AI" },

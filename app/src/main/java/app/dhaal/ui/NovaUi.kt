@@ -114,7 +114,7 @@ fun TilesHome(
             Tile(Icons.Rounded.Download, "Downloads", "Videos, photos, music", Modifier.weight(1f), onClick = onDownloads)
         }
         TileRow(tall) {
-            Tile(Icons.Rounded.AutoAwesome, "Ask Dhaal AI", "Works on your phone", Modifier.weight(1f), onClick = onAi)
+            if (app.dhaal.ai.DhaalAi.on(androidx.compose.ui.platform.LocalContext.current)) Tile(Icons.Rounded.AutoAwesome, "Ask Dhaal AI", "Works on your phone", Modifier.weight(1f), onClick = onAi)
             Tile(Icons.Rounded.Masks, "Private tab", "Leaves no history", Modifier.weight(1f), onClick = onPrivate)
         }
         if (topSites.isNotEmpty()) {

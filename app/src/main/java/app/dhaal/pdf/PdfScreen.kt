@@ -374,9 +374,9 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) =
 private fun ToolsPanel(a: PdfActivity, onDismiss: () -> Unit, onOpen: (Panel) -> Unit) = Sheet(onDismiss) {
     fun run(f: () -> Unit): () -> Unit = { onDismiss(); f() }
     val groups = listOf(
-        "Read it" to listOf(
+        "Read it" to listOfNotNull(
             Triple(Icons.AutoMirrored.Rounded.VolumeUp, "Read aloud", run(a::readAloud)),
-            Triple(Icons.Rounded.AutoAwesome, "Dhaal AI") { onOpen(Panel.Ask) },
+            Triple(Icons.Rounded.AutoAwesome, "Dhaal AI") { onOpen(Panel.Ask) }.takeIf { app.dhaal.ai.DhaalAi.on(a) },
             Triple(Icons.AutoMirrored.Rounded.TextSnippet, "All its text", run { a.saveText() }),
             Triple(Icons.Rounded.Image, "Pages to photos", run(a::toPhotos)),
         ),

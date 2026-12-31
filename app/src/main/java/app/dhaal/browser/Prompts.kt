@@ -122,6 +122,13 @@ sealed class PendingPrompt {
         override fun cancel() = drop()
     }
 
+    /** The page has been busy for a long time and answers nothing. */
+    class Slow(val host: String, private val answer: (stop: Boolean) -> Unit) : PendingPrompt() {
+        private var said = false
+        fun say(stop: Boolean) { if (!said) { said = true; answer(stop) } }
+        override fun cancel() = say(false)
+    }
+
     /** Long-press on a link or image. */
     class LinkMenu(val link: String?, val src: String?, val title: String?, val type: Int) : PendingPrompt() {
         override fun cancel() {}

@@ -295,7 +295,7 @@ class ReaderActivity : ComponentActivity(), Reads {
                 .put("private", private).put("hasCover", b?.cover != null)
                 .put("canSave", tempFile != null && !private && source.isNotEmpty()))
             .put("settings", library.settings)
-            .put("seenHint", library.hintSeen)
+            .put("seenHint", library.hintSeen).put("ai", app.dhaal.ai.DhaalAi.on(this@ReaderActivity))
             .put("systemBrightness", systemBrightness())
             .put("insetTop", cutoutTop)
             .put("chunks", n)

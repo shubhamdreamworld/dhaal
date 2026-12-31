@@ -104,6 +104,7 @@ class DhaalAi(private val context: Context) {
     fun choose(e: AiEngine) {
         engine = e
         sp.edit { putString("engine", e.name) }
+        shown = e != AiEngine.Off
         refresh()
     }
 
@@ -343,6 +344,9 @@ class DhaalAi(private val context: Context) {
     }
 
     companion object {
+        /** False with Settings → AI → Off: no button of it shows. Read without waking the AI itself. */
+        private var shown by mutableStateOf<Boolean?>(null)
+        fun on(context: Context): Boolean = shown ?: (context.getSharedPreferences("ai", Context.MODE_PRIVATE).getString("engine", "") != AiEngine.Off.name).also { shown = it }
         /** A finished model file is at least this big (a broken download is smaller). */
         const val MIN_MODEL_BYTES = 100_000_000L
         /** The model leaves RAM this long after the last answer. */

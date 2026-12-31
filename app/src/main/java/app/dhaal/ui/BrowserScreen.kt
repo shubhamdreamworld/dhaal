@@ -452,6 +452,8 @@ fun BrowserScreen(
             MenuAction.Desktop -> vm.toggleDesktop()
             MenuAction.Bookmark -> vm.toggleBookmark()
             MenuAction.Share -> onShare(tab.url)
+            MenuAction.HomeScreen -> if (!HomeShortcut.add(context, tab.url, tab.title)) android.widget.Toast.makeText(context, "This phone's Home screen takes no shortcuts", android.widget.Toast.LENGTH_LONG).show()
+            MenuAction.SavePdf -> vm.pageAsPdf()
             MenuAction.UseAsApp -> { tab.appMode = true; appChrome.reveal(withHint = true) }
             MenuAction.SiteInfo -> siteInfo = true
             MenuAction.Settings -> overlay = Overlay.Settings
@@ -461,20 +463,7 @@ fun BrowserScreen(
             MenuAction.Pdf -> app.dhaal.pdf.PdfActivity.open(context)
         }
     }
-    if (clearAsk) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { clearAsk = false },
-        title = { androidx.compose.material3.Text("Clear browsing data?") },
-        text = { androidx.compose.material3.Text("History, cookies, site data and cache from all time. Open tabs stay open.") },
-        confirmButton = {
-            androidx.compose.material3.TextButton(onClick = {
-                clearAsk = false
-                vm.runtime.storageController.clearData(org.mozilla.geckoview.StorageController.ClearFlags.ALL)
-                vm.clearHistory()
-                android.widget.Toast.makeText(context, "Browsing data cleared", android.widget.Toast.LENGTH_SHORT).show()
-            }) { androidx.compose.material3.Text("Clear") }
-        },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { clearAsk = false }) { androidx.compose.material3.Text("Cancel") } },
-    )
+    if (clearAsk) ClearDataDialog(vm) { clearAsk = false }
     if (siteInfo) SiteInfoSheet(vm, tab) { siteInfo = false }
     if (shieldsSheet) ShieldsSheet(
         vm.shields, tab, tab.shieldsOn,

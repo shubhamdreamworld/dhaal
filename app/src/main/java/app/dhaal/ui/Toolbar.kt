@@ -232,7 +232,7 @@ fun Toolbar(
                         )
                     }
                     Spacer(Modifier.width(6.dp))
-                    SmartButton(SmartAction.of(tab), onSmart)
+                    SmartButton(SmartAction.of(tab, app.dhaal.ai.DhaalAi.on(androidx.compose.ui.platform.LocalContext.current)), onSmart)
                     BouncyButton("Tabs: $tabCount open", onTabs) { TabCounter(tabCount) }
                 }
             }

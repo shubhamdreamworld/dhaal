@@ -380,6 +380,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         if (tab != null) select(tab.id) else if (site.startsWith("http")) newTab(site)
     }
 
+    /** From an icon on the phone's Home screen: the tab that has this page, or a new one. */
+    fun openOnce(url: String) = viewModelScope.launch {
+        while (!restored) delay(20)
+        val t = tabs.lastOrNull { !it.private && (it.under ?: it.url) == url }
+        if (t == null) { newTab(url); return@launch }
+        t.under?.let { t.under = null; t.url = it; t.title = t.pageTitle }
+        select(t.id)
+    }
+
     fun closeTab(id: Long) {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
@@ -548,7 +557,28 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** How many of them were new. */
+    suspend fun addBookmarks(list: List<BookmarkEntity>): Int = withContext(Dispatchers.IO) { dao.addBookmarks(list).count { it != -1L } }
+    fun changeBookmark(old: BookmarkEntity, new: BookmarkEntity) = viewModelScope.launch(Dispatchers.IO) { dao.changeBookmark(old.url, new) }
+
+    /** History since [since] (null = leave it), and the engine's logins and cache, which it can only clear whole. */
+    fun clearData(since: Long?, logins: Boolean, cache: Boolean, openTabs: Boolean, done: () -> Unit) = viewModelScope.launch {
+        if (openTabs) { closeAll(private = false); closed.clear() }
+        if (since != null) { closed.clear(); clearHistory(since).join() }
+        var flags = 0L
+        if (logins) flags = flags or org.mozilla.geckoview.StorageController.ClearFlags.COOKIES or
+            org.mozilla.geckoview.StorageController.ClearFlags.DOM_STORAGES or org.mozilla.geckoview.StorageController.ClearFlags.AUTH_SESSIONS
+        if (cache) flags = flags or org.mozilla.geckoview.StorageController.ClearFlags.ALL_CACHES
+        if (flags != 0L) {
+            val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+            runtime.storageController.clearData(flags).accept({ ready.complete(Unit) }, { ready.complete(Unit) })
+            kotlinx.coroutines.withTimeoutOrNull(15_000) { ready.await() }
+        }
+        done()
+    }
+
     fun deleteBookmark(url: String) = viewModelScope.launch(Dispatchers.IO) { dao.deleteBookmark(url) }
+    suspend fun searchHistory(q: String) = withContext(Dispatchers.IO) { dao.searchHistory(q.replace("%", "").replace("_", ""), 300).sortedByDescending { it.visitedAt } }
     fun deleteHistory(id: Long) = viewModelScope.launch(Dispatchers.IO) { dao.deleteHistory(id) }
     fun clearHistory(since: Long = 0) = viewModelScope.launch(Dispatchers.IO) {
         dao.clearHistorySince(since)
@@ -718,6 +748,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             // A tapped notification brings its tab to the front (window.focus() alone can't do this).
             override fun onFocusRequest(session: GeckoSession) { select(tab.id) }
 
+            // A script that keeps the page from answering: wait for it, or stop it.
+            override fun onSlowScript(session: GeckoSession, script: String): GeckoResult<org.mozilla.geckoview.SlowScriptResponse> {
+                val answer = GeckoResult<org.mozilla.geckoview.SlowScriptResponse>()
+                if (tab.id != selectedId || prompts.any { it is PendingPrompt.Slow && it.from === session }) answer.complete(org.mozilla.geckoview.SlowScriptResponse.CONTINUE)
+                else prompts.add(PendingPrompt.Slow(tab.displayHost) { stop ->
+                    answer.complete(if (stop) org.mozilla.geckoview.SlowScriptResponse.STOP else org.mozilla.geckoview.SlowScriptResponse.CONTINUE)
+                }.also { it.from = session })
+                return answer
+            }
+
             override fun onCrash(session: GeckoSession) {
                 if (tab.id != selectedId) { session.close(); tab.lazyLoad = true; return }
                 if (!session.isOpen) session.open(runtime)
@@ -830,6 +870,23 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             .clearData(org.mozilla.geckoview.StorageController.ClearFlags.NETWORK_CACHE or org.mozilla.geckoview.StorageController.ClearFlags.IMAGE_CACHE)
             .accept({ done.complete(Unit) }, { done.complete(Unit) })
         done.await()
+    }
+
+    /** The page as it would be printed, in Dhaal's PDF screen: to keep, sign, mark or share. */
+    fun pageAsPdf() {
+        val t = selected ?: return
+        if (t.isNewTab) return
+        val name = app.dhaal.download.FileNames.safe(t.title.ifBlank { t.displayHost }).take(80).trim() + ".pdf"
+        events.tryEmit(BrowserEvent.Message("Making the PDF…"))
+        val f = java.io.File(getApplication<Application>().cacheDir, "pdf/${if (t.private) "private-" else ""}web-${System.nanoTime()}.pdf")
+        fun failed() { events.tryEmit(BrowserEvent.Message("This page can't be made into a PDF")) }
+        t.session.saveAsPdf().accept({ body ->
+            if (body == null) failed() else viewModelScope.launch(Dispatchers.IO) {
+                f.parentFile?.mkdirs()
+                val ok = runCatching { body.use { i -> f.outputStream().use { i.copyTo(it) } } }.isSuccess && f.length() > 0
+                if (ok) events.tryEmit(BrowserEvent.OpenPdf(f, name, t.private)) else { f.delete(); failed() }
+            }
+        }, { failed() })
     }
 
     /** [size]: how long the site said the file is, when it said; a shorter one would open with pages missing. */

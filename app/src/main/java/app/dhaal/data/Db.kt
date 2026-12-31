@@ -27,6 +27,8 @@ data class BookmarkEntity(
     @PrimaryKey val url: String,
     val title: String,
     val createdAt: Long = System.currentTimeMillis(),
+    /** "" = in no folder. */
+    @androidx.room.ColumnInfo(defaultValue = "") val folder: String = "",
 )
 
 /** Normal (non-private) tabs, restored on the next launch. */
@@ -82,6 +84,12 @@ interface BrowserDao {
     @Upsert
     suspend fun upsertBookmark(b: BookmarkEntity)
 
+    @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun addBookmarks(list: List<BookmarkEntity>): List<Long>
+
+    @androidx.room.Transaction
+    suspend fun changeBookmark(old: String, b: BookmarkEntity) { if (old != b.url) deleteBookmark(old); upsertBookmark(b) }
+
     @Query("DELETE FROM bookmarks WHERE url = :url")
     suspend fun deleteBookmark(url: String)
 
@@ -103,14 +111,18 @@ interface BrowserDao {
     suspend fun tidyHistory()
 }
 
-@Database(entities = [HistoryEntity::class, BookmarkEntity::class, TabEntity::class], version = 1, exportSchema = false)
+@Database(entities = [HistoryEntity::class, BookmarkEntity::class, TabEntity::class], version = 2, exportSchema = false)
 abstract class BrowserDb : RoomDatabase() {
     abstract fun dao(): BrowserDao
 
     companion object {
+        /** 0.4.0: bookmarks have folders. */
+        private val toTwo = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = db.execSQL("ALTER TABLE bookmarks ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+        }
         @Volatile private var instance: BrowserDb? = null
         fun get(context: Context): BrowserDb = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, BrowserDb::class.java, "dhaal.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, BrowserDb::class.java, "dhaal.db").addMigrations(toTwo).build().also { instance = it }
         }
     }
 }

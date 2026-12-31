@@ -24,4 +24,10 @@ class SmartActionTest {
         assertEquals(SmartAction.Save, of("https://www.instagram.com/p/DhioC_Cmud0/"))
         assertEquals(SmartAction.Ask, of("https://m.youtube.com/"))
     }
+
+    /** Settings → AI → Off: the button offers the tools instead. */
+    @Test fun noAiWhenItIsOff() {
+        assertEquals(SmartAction.Tools, SmartAction.of("https://example.com/", false, false, false, false, ai = false))
+        assertEquals(SmartAction.Read, SmartAction.of("https://example.com/", false, false, false, true, ai = false))
+    }
 }

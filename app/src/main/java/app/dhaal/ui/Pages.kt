@@ -88,63 +88,34 @@ fun HistoryPage(vm: BrowserViewModel, onOpen: (String) -> Unit, onBack: () -> Un
     val history by vm.history.collectAsState()
     var q by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
-    val items = history.filter { q.isBlank() || it.title.contains(q, true) || it.url.contains(q, true) }
-    PageScaffold("History", onBack, actions = { IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.DeleteSweep, "Clear history") } }) {
+    // The list holds the latest pages; a search looks through all of them.
+    val found by androidx.compose.runtime.produceState(emptyList<app.dhaal.data.HistoryEntity>(), q, history) { value = if (q.isBlank()) emptyList() else vm.searchHistory(q.trim()) }
+    val items = if (q.isBlank()) history else found
+    PageScaffold("History", onBack, actions = { IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.DeleteSweep, "Clear browsing data") } }) {
         SearchField(q) { q = it }
-        if (items.isEmpty()) Empty(Icons.Rounded.History, "No history", "Pages you visit in normal tabs appear here. Private tabs are never recorded.")
+        if (items.isEmpty() && q.isNotBlank()) Empty(Icons.Rounded.History, "Nothing found", "No page you visited has these words.")
+        else if (items.isEmpty()) Empty(Icons.Rounded.History, "No history", "Pages you visit in normal tabs appear here. Private tabs are never recorded.")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             var lastDay = ""
             items.forEach { h ->
-                val day = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(h.visitedAt))
+                val day = when {
+                    android.text.format.DateUtils.isToday(h.visitedAt) -> "Today"
+                    android.text.format.DateUtils.isToday(h.visitedAt + 86_400_000L) -> "Yesterday"
+                    else -> DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(h.visitedAt))
+                }
                 if (day != lastDay) {
                     lastDay = day
                     item(key = "d$day") { Text(day, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp)) }
                 }
-                item(key = h.id) { UrlRow(h.title.ifBlank { h.url }, h.url, onClick = { onOpen(h.url) }, onDelete = { vm.deleteHistory(h.id) }) }
+                item(key = h.id) { UrlRow(h.title.ifBlank { h.url }, h.url, h.url, onClick = { onOpen(h.url) }, onAction = { vm.deleteHistory(h.id) }) }
             }
         }
     }
-    if (confirm) {
-        val options = listOf("Last hour" to 3_600_000L, "Today" to 86_400_000L, "Everything" to Long.MAX_VALUE)
-        var pick by remember { mutableIntStateOf(2) }
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Clear history") },
-            text = {
-                Column {
-                    options.forEachIndexed { i, (label, _) ->
-                        Row(Modifier.fillMaxWidth().clickable { pick = i }, verticalAlignment = Alignment.CenterVertically) { RadioButton(pick == i, { pick = i }); Text(label) }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val span = options[pick].second
-                    vm.clearHistory(if (span == Long.MAX_VALUE) 0 else System.currentTimeMillis() - span)
-                    confirm = false
-                }) { Text("Clear") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
-    }
+    if (confirm) ClearDataDialog(vm) { confirm = false }
 }
 
 @Composable
-fun BookmarksPage(vm: BrowserViewModel, onOpen: (String) -> Unit, onBack: () -> Unit) {
-    val bookmarks by vm.bookmarks.collectAsState()
-    var q by remember { mutableStateOf("") }
-    val items = bookmarks.filter { q.isBlank() || it.title.contains(q, true) || it.url.contains(q, true) }
-    PageScaffold("Bookmarks", onBack) {
-        SearchField(q) { q = it }
-        if (items.isEmpty()) Empty(Icons.Rounded.Bookmark, "No bookmarks", "Open the menu on any page and tap Bookmark.")
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(items, key = { it.url }) { b -> UrlRow(b.title, b.url, onClick = { onOpen(b.url) }, onDelete = { vm.deleteBookmark(b.url) }) }
-        }
-    }
-}
-
-@Composable
-private fun SearchField(q: String, onChange: (String) -> Unit) {
+internal fun SearchField(q: String, onChange: (String) -> Unit) {
     TextField(
         q, onChange, singleLine = true, placeholder = { Text("Search") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
         shape = RoundedCornerShape(24.dp),
@@ -154,7 +125,10 @@ private fun SearchField(q: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun UrlRow(title: String, url: String, onClick: () -> Unit, onDelete: () -> Unit) {
+internal fun UrlRow(
+    title: String, line: String, url: String, onClick: () -> Unit,
+    action: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Close, says: String = "Delete", onAction: () -> Unit,
+) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val host = hostOf(url)
         val (a, _) = tileColors(host)
@@ -166,9 +140,9 @@ private fun UrlRow(title: String, url: String, onClick: () -> Unit, onDelete: ()
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onDelete) { Icon(Icons.Rounded.Close, "Delete") }
+        IconButton(onClick = onAction) { Icon(action, says, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -188,6 +162,8 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     fun set(block: (PrefsState) -> PrefsState) = vm.prefs.update(block)
     var sites by remember { mutableStateOf(false) }
+    var clear by remember { mutableStateOf(false) }
+    if (clear) ClearDataDialog(vm) { clear = false }
     if (sites) {
         BackHandler { sites = false }
         SitesPage(vm) { sites = false }
@@ -234,6 +210,7 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
             item { Toggle("Search suggestions from ${p.engine.name}", "Off: suggestions come only from your history and bookmarks. On: what you type is sent to the search engine as you type.", p.suggestions) { v -> set { it.copy(suggestions = v) } } }
             item { Toggle("Warn about dangerous sites", "Uses Google Safe Browsing: shortened fingerprints of addresses are checked with Google. Takes effect after restarting Dhaal.", p.safeBrowsing) { v -> set { it.copy(safeBrowsing = v) }; vm.applyRuntimePrefs() } }
             item { Toggle("Encrypted DNS (DNS-over-HTTPS)", "Hides the sites you look up from your network/ISP, but sends the lookups to Cloudflare. Takes effect after restarting Dhaal.", p.doh) { v -> set { it.copy(doh = v) } } }
+            item { SettingRow("Clear browsing data", "History, cookies and logins, saved copies, open tabs: you choose what") { clear = true } }
             item { Toggle("Clear data when closing Dhaal", "History, cookies, cache and open tabs are deleted when you close the app from Recents", p.clearOnExit) { v -> set { it.copy(clearOnExit = v) } } }
             item { Toggle("Show frequently visited sites", "Shortcuts on the new-tab page. Long-press one to remove it, or use Clear.", p.showTopSites) { v -> set { it.copy(showTopSites = v) } } }
 

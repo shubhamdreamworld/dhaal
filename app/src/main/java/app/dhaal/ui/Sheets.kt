@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
@@ -93,7 +94,7 @@ import org.mozilla.geckoview.StorageController
 import java.text.DateFormat
 import java.util.Date
 
-enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, SaveMedia, Find, Zoom, Desktop, Bookmark, Share, UseAsApp, SiteInfo, Settings, /* Reader: */ ReaderView, Library, Pdf }
+enum class MenuAction { Forward, NewTab, NewPrivate, Bookmarks, History, Downloads, SaveMedia, Find, Zoom, Desktop, Bookmark, Share, HomeScreen, SavePdf, UseAsApp, SiteInfo, Settings, /* Reader: */ ReaderView, Library, Pdf }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,6 +114,8 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.Desktop, Icons.Rounded.DesktopWindows, if (tab.desktopMode) "Mobile site" else "Desktop site"),
             Triple(MenuAction.Bookmark, if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (bookmarked) "Bookmarked" else "Bookmark"),
             Triple(MenuAction.Share, Icons.Rounded.Share, "Share"),
+            Triple(MenuAction.HomeScreen, Icons.Rounded.AddToHomeScreen, "Add to Home screen"),
+            Triple(MenuAction.SavePdf, Icons.Rounded.PictureAsPdf, "Page as PDF"),
             Triple(MenuAction.UseAsApp, Icons.Rounded.Fullscreen, "Full screen"),
             // Reader (app.dhaal.reader)
             Triple(MenuAction.ReaderView, Icons.Rounded.AutoStories, "Reader view"),
@@ -121,7 +124,9 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
             Triple(MenuAction.SiteInfo, Icons.Rounded.Tune, "Site information"),
             Triple(MenuAction.Settings, Icons.Rounded.Settings, "Settings"),
         ).filter { (a, _, _) ->
-            !(tab.isNewTab && a in setOf(MenuAction.SaveMedia, MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.UseAsApp, MenuAction.SiteInfo, MenuAction.ReaderView) ||
+            !(tab.isNewTab && a in setOf(MenuAction.SaveMedia, MenuAction.Find, MenuAction.Zoom, MenuAction.Desktop, MenuAction.Bookmark, MenuAction.Share, MenuAction.HomeScreen, MenuAction.SavePdf, MenuAction.UseAsApp, MenuAction.SiteInfo, MenuAction.ReaderView) ||
+                // The phone's Home screen would name a page from a private tab.
+                a == MenuAction.HomeScreen && tab.private ||
                 a == MenuAction.Forward && !tab.canGoForward ||
                 // Already in app mode (the menu opened from the app-mode pill): nothing to switch to.
                 a == MenuAction.UseAsApp && tab.appMode)

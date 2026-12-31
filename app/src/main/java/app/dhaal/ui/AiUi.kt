@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -136,7 +137,7 @@ fun AiSettings(ai: DhaalAi) {
         }
         AiEngine.entries.forEach { e ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).then(Modifier).padding(vertical = 2.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { ai.choose(e) }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 androidx.compose.material3.RadioButton(ai.engine == e, { ai.choose(e) })
@@ -159,7 +160,7 @@ fun AiSettings(ai: DhaalAi) {
             Text("Dhaal model", style = MaterialTheme.typography.titleSmall)
             DhaalModel.entries.forEach { m ->
                 val size = ai.sizeMb(m)
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { ai.chooseModel(m) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.RadioButton(ai.model == m, { ai.chooseModel(m) })
                     Column(Modifier.weight(1f)) {
                         Text(m.label + if (m == DhaalModel.Standard) " (default)" else "")
