@@ -1,6 +1,7 @@
 package app.dhaal.pdf
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -119,6 +120,18 @@ internal fun Full(title: String, action: String, enabled: Boolean, onClose: () -
             }
             content()
         }
+    }
+}
+
+/** The page, and below it what is done to it. A phone held sideways has no height to spare: there it stands beside the page. */
+@Composable
+internal fun androidx.compose.foundation.layout.ColumnScope.PageAndTools(page: @Composable (Modifier) -> Unit, tools: @Composable (Modifier, beside: Boolean) -> Unit) {
+    if (LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }) Row(Modifier.weight(1f)) {
+        page(Modifier.weight(1f).fillMaxHeight())
+        tools(Modifier.width(264.dp).fillMaxHeight().verticalScroll(rememberScrollState()), true)
+    } else {
+        page(Modifier.weight(1f).fillMaxWidth())
+        tools(Modifier, false)
     }
 }
 
@@ -356,36 +369,41 @@ private fun PlaceSignature(a: PdfActivity, sig: Bitmap, onClose: () -> Unit) {
         onClose()
         a.sign(page, sig, cx - w / 2, cy - high / 2, w)
     }) {
-        Text("Tap where it goes, or drag it. Two fingers change its size.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp))
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-            if (p == null) { Text("Opening the page…"); return@BoxWithConstraints }
-            val k = minOf(constraints.maxWidth.toFloat() / p.width, constraints.maxHeight.toFloat() / p.height)
-            val pw = p.width * k; val ph = p.height * k
-            val d = LocalDensity.current
-            fun by(x: Float, y: Float): Boolean { cx = (cx + x).coerceIn(0f, 1f); cy = (cy + y).coerceIn(0f, 1f); return true }
-            Box(
-                Modifier.size(with(d) { pw.toDp() }, with(d) { ph.toDp() }).background(Color.White).clipToBounds()
-                    .pointerInput(pw, ph) { detectTapGestures { cx = it.x / pw; cy = it.y / ph } }
-                    .pointerInput(pw, ph) { detectTransformGestures { _, pan, zoom, _ -> w = (w * zoom).coerceIn(SIGN_SIZE); by(pan.x / pw, pan.y / ph) } },
-            ) {
-                Image(p.asImageBitmap(), "The page", Modifier.fillMaxSize())
-                val sw = w * pw; val sh = sw * sig.height / sig.width
-                Image(
-                    sig.asImageBitmap(), "Your signature",
-                    Modifier.offset { IntOffset((cx * pw - sw / 2).roundToInt(), (cy * ph - sh / 2).roundToInt()) }.requiredSize(with(d) { sw.toDp() }, with(d) { sh.toDp() })
-                        .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
-                        .semantics {
-                            customActions = listOf(
-                                CustomAccessibilityAction("Move up") { by(0f, -0.05f) }, CustomAccessibilityAction("Move down") { by(0f, 0.05f) },
-                                CustomAccessibilityAction("Move left") { by(-0.05f, 0f) }, CustomAccessibilityAction("Move right") { by(0.05f, 0f) },
-                            )
-                        },
-                )
+        PageAndTools({
+            BoxWithConstraints(it.padding(16.dp), contentAlignment = Alignment.Center) {
+                if (p == null) { Text("Opening the page…"); return@BoxWithConstraints }
+                val k = minOf(constraints.maxWidth.toFloat() / p.width, constraints.maxHeight.toFloat() / p.height)
+                val pw = p.width * k; val ph = p.height * k
+                val d = LocalDensity.current
+                fun by(x: Float, y: Float): Boolean { cx = (cx + x).coerceIn(0f, 1f); cy = (cy + y).coerceIn(0f, 1f); return true }
+                Box(
+                    Modifier.size(with(d) { pw.toDp() }, with(d) { ph.toDp() }).background(Color.White).clipToBounds()
+                        .pointerInput(pw, ph) { detectTapGestures { cx = it.x / pw; cy = it.y / ph } }
+                        .pointerInput(pw, ph) { detectTransformGestures { _, pan, zoom, _ -> w = (w * zoom).coerceIn(SIGN_SIZE); by(pan.x / pw, pan.y / ph) } },
+                ) {
+                    Image(p.asImageBitmap(), "The page", Modifier.fillMaxSize())
+                    val sw = w * pw; val sh = sw * sig.height / sig.width
+                    Image(
+                        sig.asImageBitmap(), "Your signature",
+                        Modifier.offset { IntOffset((cx * pw - sw / 2).roundToInt(), (cy * ph - sh / 2).roundToInt()) }.requiredSize(with(d) { sw.toDp() }, with(d) { sh.toDp() })
+                            .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                            .semantics {
+                                customActions = listOf(
+                                    CustomAccessibilityAction("Move up") { by(0f, -0.05f) }, CustomAccessibilityAction("Move down") { by(0f, 0.05f) },
+                                    CustomAccessibilityAction("Move left") { by(-0.05f, 0f) }, CustomAccessibilityAction("Move right") { by(0.05f, 0f) },
+                                )
+                            },
+                    )
+                }
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Size", fontWeight = FontWeight.Medium); Spacer(Modifier.width(16.dp))
-            Slider(w, { w = it }, valueRange = SIGN_SIZE, modifier = Modifier.semantics { contentDescription = "Signature size" })
+        }) { m, _ ->
+            Column(m) {
+                Text("Tap where it goes, or drag it. Two fingers change its size.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Size", fontWeight = FontWeight.Medium); Spacer(Modifier.width(16.dp))
+                    Slider(w, { w = it }, valueRange = SIGN_SIZE, modifier = Modifier.semantics { contentDescription = "Signature size" })
+                }
+            }
         }
     }
 }

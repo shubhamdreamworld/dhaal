@@ -25,6 +25,7 @@ import app.dhaal.ai.AiState
 import app.dhaal.media.ReadAloud
 import app.dhaal.media.Reads
 import app.dhaal.shareText
+import app.dhaal.ui.refocus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +55,8 @@ class ReaderActivity : ComponentActivity(), Reads {
     /** The book being read, once known (a VIEW intent first copies the file into the library). */
     private val bookReady = CompletableDeferred<Opened?>()
     private var bookId = 0L
+    /** Where you are in an article that isn't in the library (a book's place is kept there). */
+    private var place: String? = null
     private var private = false
     private var tempFile: File? = null
     private var source = ""
@@ -147,11 +150,12 @@ class ReaderActivity : ComponentActivity(), Reads {
             }
         })
         // Android may have ended the app behind another one: a file from elsewhere is in the library by now.
+        place = savedInstanceState?.getString("place")
         savedInstanceState?.getLong("book")?.takeIf { it > 0 }?.let { intent.putExtra(EXTRA_BOOK_ID, it) }
         lifecycleScope.launch {
             val book = resolveBook(intent)
             // A private tab's article is gone once the app was closed.
-            if (private && book?.file?.exists() == false) { finish(); return@launch }
+            if (private && book?.file?.exists() == false) { closeToBrowser(); return@launch }
             Windows.name(this@ReaderActivity, if (private) "Private page" else book?.title?.ifBlank { null } ?: "Book")
             bookReady.complete(book)
         }
@@ -160,6 +164,7 @@ class ReaderActivity : ComponentActivity(), Reads {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putLong("book", bookId)
+        place?.let { out.putString("place", it) }
     }
 
     /** The same book again only comes to the front; another one that was shared gets a window of its own. */
@@ -199,7 +204,7 @@ class ReaderActivity : ComponentActivity(), Reads {
     // ---- messages from the reader page ----------------------------------------------------------
     private fun onPage(m: JSONObject) {
         when (m.optString("type")) {
-            "hello" -> if (!bookSent) { bookSent = true; lifecycleScope.launch { sendBook() } }
+            "hello" -> if (!bookSent) { bookSent = true; if (hasWindowFocus()) session.refocus(); lifecycleScope.launch { sendBook() } }
             "closed" -> Unit
             "exit" -> { exitAsked = false; closeToBrowser() }
             "meta" -> if (bookId > 0 && !private) lifecycleScope.launch {
@@ -207,7 +212,7 @@ class ReaderActivity : ComponentActivity(), Reads {
             }
             "progress" -> if (bookId > 0 && !private) lifecycleScope.launch(Dispatchers.IO) {
                 library.dao.setPosition(bookId, m.optString("cfi").takeIf { it.isNotEmpty() }, m.optDouble("fraction", 0.0), m.optString("chapter"))
-            }
+            } else if (!private) place = JSONObject().put("cfi", m.optString("cfi")).put("fraction", m.optDouble("fraction", 0.0)).toString()
             "time" -> if (bookId > 0 && !private) lifecycleScope.launch { library.addReadTime(bookId, m.optLong("ms").coerceIn(0, 60_000)) }
             "mark.save" -> if (bookId > 0 && !private) m.optJSONObject("mark")?.let { j ->
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -292,6 +297,7 @@ class ReaderActivity : ComponentActivity(), Reads {
                 }
             })
         if (b?.cfi != null || (b?.fraction ?: 0.0) > 0) init.put("last", JSONObject().put("cfi", b?.cfi ?: "").put("fraction", b?.fraction ?: 0.0))
+        else if (b == null) place?.let { init.put("last", JSONObject(it)) }
         toPage(init)
         withContext(Dispatchers.IO) {
             o.file.inputStream().buffered().use { input ->

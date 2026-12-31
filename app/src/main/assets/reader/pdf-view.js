@@ -463,7 +463,8 @@ function lineEnds(items) {
     items.forEach((it, k) => {
         if (it.str.trim() && Math.abs(it.transform[1]) < .01) {
             const x = it.transform[4], size = it.height || Math.abs(it.transform[3])
-            line ??= { a: x, b: x, y: it.transform[5], size, first: it }
+            line ??= { a: x, b: x, y: it.transform[5], size, first: it, text: '' }
+            line.text += it.str
             line.a = Math.min(line.a, x); line.b = Math.max(line.b, x + it.width); line.size = Math.max(line.size, size)
         }
         if (it.hasEOL && line) { line.eol = k; lines.push(line); line = null }
@@ -471,6 +472,7 @@ function lineEnds(items) {
     lines.forEach((l, n) => {
         const next = lines[n + 1] || line
         if (!next) return
+        if (PAGE_NO.test(l.text) || PAGE_NO.test(next.text)) { out.add(l.eol); return }
         const word = next.first.str.trimStart().split(/\s/)[0]
         if (/^\p{Ll}/u.test(word)) return // goes on
         const edge = Math.max(...lines.slice(Math.max(0, n - 8), n + 9).filter(o => o.a < l.b && o.b > l.a).map(o => o.b))
@@ -483,6 +485,8 @@ function lineEnds(items) {
 /** "Dr. Rao" and "Ph.D. programme" are not cut at the full stop, nor "1. Eligibility". */
 const SHORT = /(^|[\s(])(Dr|Mr|Mrs|Ms|Prof|Sh|Smt|St|No|Nos|Rs|Fig|Sec|Art|Vol|vs|viz|e\.g|i\.e|Ph\. ?D|LL\. ?[BMD]|[BM]\. ?(A|Sc|Com|Tech|Ed|Phil)|\p{Lu}(\.\p{Lu})*)\.$/iu
 const NUMBER = /^[•\s]*\(?(\p{N}{1,3}|[ivxlc]{1,5}|\p{L})[.)]$/iu
+/** "Page 2 of 4", or a number alone at the top or the bottom: not read out in the middle of a text. */
+const PAGE_NO = /^[\s\-–—|([]*((?:page|पृष्ठ|पेज)\s*)?[\d०-९]{1,4}(?:\s*(?:of|\/)\s*[\d०-९]{1,4})?[\s\-–—|)\]]*$/i
 /** Page [i] as sentences; the app speaks them and says which one it is at. */
 async function sentences(i) {
     const blocks = []
@@ -500,6 +504,7 @@ async function sentences(i) {
         }
         start = end
     }
+    spoken = spoken.filter((s, n) => { const m = PAGE_NO.exec(s.text); return !m || !(m[1] || n === 0 || n === spoken.length - 1) })
     return { sentences: spoken.map(s => s.text), lang: script(all) }
 }
 /** The language of a page's letters, for the voice; '' for Latin letters (the phone's own language). */

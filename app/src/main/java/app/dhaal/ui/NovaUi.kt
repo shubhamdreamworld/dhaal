@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -192,7 +193,7 @@ private fun Tile(icon: ImageVector, title: String, note: String, modifier: Modif
         Icon(icon, null, tint = scheme.primary, modifier = Modifier.size(30.dp))
         Column(Modifier.padding(top = 14.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
-            Text(note, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = if (LocalDensity.current.fontScale > 1.15f) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (progress != null) Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(scheme.surfaceContainerHighest)) {
                 Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).background(scheme.primary))
             }

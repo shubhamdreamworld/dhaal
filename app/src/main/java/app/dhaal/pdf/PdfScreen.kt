@@ -405,10 +405,11 @@ private fun ToolsPanel(a: PdfActivity, onDismiss: () -> Unit, onOpen: (Panel) ->
     Column(Modifier.verticalScroll(rememberScrollState())) {
         groups.forEach { (title, tools) ->
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp).semantics { heading() })
-            tools.chunked(4).forEach { row ->
+            val across = app.dhaal.ui.iconsAcross()
+            tools.chunked(across).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { (icon, label, go) -> Tool(icon, label, Modifier.weight(1f), go) }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

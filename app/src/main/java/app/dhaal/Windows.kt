@@ -44,6 +44,9 @@ object Windows {
         return last != browser.taskId && show(browser, last)
     }
 
+    /** The windows that are open or have a card in Recents. */
+    fun all(c: Context): Set<Int> = tasks(c).map { it.number() }.toSet()
+
     fun show(c: Context, task: Int): Boolean {
         if (task == -1) return false
         val t = tasks(c).firstOrNull { it.number() == task } ?: return false

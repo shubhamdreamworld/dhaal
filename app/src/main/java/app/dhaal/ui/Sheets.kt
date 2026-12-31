@@ -126,7 +126,7 @@ fun MenuSheet(tab: Tab, bookmarked: Boolean, onDismiss: () -> Unit, onAction: (M
                 // Already in app mode (the menu opened from the app-mode pill): nothing to switch to.
                 a == MenuAction.UseAsApp && tab.appMode)
         }
-        LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(iconsAcross()), Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             items(items, key = { it.first }) { (action, icon, label) ->
                 Column(
                     Modifier.clip(RoundedCornerShape(16.dp)).clickable { onAction(action) }.padding(vertical = 12.dp),

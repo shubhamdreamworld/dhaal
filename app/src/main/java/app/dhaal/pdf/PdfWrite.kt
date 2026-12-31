@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,41 +106,46 @@ fun WritePanel(a: PdfActivity, onClose: () -> Unit) {
         onClose()
         a.write(page, items.filterIsInstance<PenLine>(), items.filterIsInstance<PageWords>())
     }) {
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clipToBounds(), contentAlignment = Alignment.Center) {
-            val p = paper
-            if (p == null) Text("Opening the page…")
-            // Words that are tapped show their own colour and size, so changing the spelling changes nothing else.
-            else Paper(p, items, nib, ink, size, changing, onWords = { at -> newAt = at }, onEdit = { w -> editing = w; ink = w.rgb; size = LETTERS.indexOf(w.size).coerceAtLeast(0) })
-        }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Nib.entries.forEach { n ->
-                    FilterChip(
-                        selected = nib == n, label = { Text(n.label) }, modifier = Modifier.heightIn(min = 48.dp),
-                        onClick = {
-                            // The marker has pale colours of its own: keep the same place in the row.
-                            val old = if (nib == Nib.Marker) MARKER_INKS else INKS; val new = if (n == Nib.Marker) MARKER_INKS else INKS
-                            if (old !== new) ink = new[old.indexOfFirst { it.second == ink }.coerceAtLeast(0)].second
-                            nib = n
-                        },
-                    )
-                } }
-                IconButton(onClick = { past.removeLastOrNull()?.let { items.clear(); items.addAll(it) } }, enabled = past.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
+        PageAndTools({
+            Box(it.padding(horizontal = 12.dp).clipToBounds(), contentAlignment = Alignment.Center) {
+                val p = paper
+                if (p == null) Text("Opening the page…")
+                // Words that are tapped show their own colour and size, so changing the spelling changes nothing else.
+                else Paper(p, items, nib, ink, size, changing, onWords = { at -> newAt = at }, onEdit = { w -> editing = w; ink = w.rgb; size = LETTERS.indexOf(w.size).coerceAtLeast(0) })
             }
-            // The eraser needs no colour; the space stays, or the page would jump.
-            if (nib == Nib.Eraser) Spacer(Modifier.height(48.dp)) else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                (if (nib == Nib.Marker) MARKER_INKS else INKS).forEach { (name, rgb) -> Dot(name, ink == rgb, Color(0xFF000000 or rgb.toLong()), 28) { ink = rgb } }
-                Box(Modifier.size(1.dp, 28.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                SIZES.forEachIndexed { i, name -> Dot(name, size == i, MaterialTheme.colorScheme.onSurface, 8 + 7 * i) { size = i } }
+        }) { m, beside ->
+            Column(m.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val nibs = @Composable { Nib.entries.forEach { n ->
+                        FilterChip(
+                            selected = nib == n, label = { Text(n.label) }, modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                // The marker has pale colours of its own: keep the same place in the row.
+                                val old = if (nib == Nib.Marker) MARKER_INKS else INKS; val new = if (n == Nib.Marker) MARKER_INKS else INKS
+                                if (old !== new) ink = new[old.indexOfFirst { it.second == ink }.coerceAtLeast(0)].second
+                                nib = n
+                            },
+                        )
+                    } }
+                    if (beside) FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) { nibs() }
+                    else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { nibs() }
+                    IconButton(onClick = { past.removeLastOrNull()?.let { items.clear(); items.addAll(it) } }, enabled = past.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
+                }
+                // The eraser needs no colour; the space stays, or the page would jump.
+                if (nib == Nib.Eraser) Spacer(Modifier.height(48.dp)) else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = if (beside) Arrangement.Start else Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                    (if (nib == Nib.Marker) MARKER_INKS else INKS).forEach { (name, rgb) -> Dot(name, ink == rgb, Color(0xFF000000 or rgb.toLong()), 28) { ink = rgb } }
+                    if (!beside) Box(Modifier.size(1.dp, 28.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                    SIZES.forEachIndexed { i, name -> Dot(name, size == i, MaterialTheme.colorScheme.onSurface, 8 + 7 * i) { size = i } }
+                }
+                Text(
+                    when (nib) {
+                        Nib.Words -> "Tap where the words go. Drag words to move them, tap them to change them."
+                        Nib.Eraser -> "Rub over what you drew or wrote here to take it away."
+                        else -> "Draw with one finger. Two fingers zoom and move the page."
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2,
+                )
             }
-            Text(
-                when (nib) {
-                    Nib.Words -> "Tap where the words go. Drag words to move them, tap them to change them."
-                    Nib.Eraser -> "Rub over what you drew or wrote here to take it away."
-                    else -> "Draw with one finger. Two fingers zoom and move the page."
-                },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2,
-            )
         }
     }
 

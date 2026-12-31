@@ -1,5 +1,7 @@
 package app.dhaal.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,3 +38,7 @@ fun Segments(options: List<String>, selected: Int, modifier: Modifier = Modifier
         }
     }
 }
+
+/** How many icons with a word below fit side by side: with large text three, or "Downloads" would break in the middle. */
+@Composable
+fun iconsAcross(): Int = if (LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 300) 3 else 4

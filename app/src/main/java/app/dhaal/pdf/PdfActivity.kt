@@ -44,6 +44,7 @@ import app.dhaal.shareOut
 import app.dhaal.ui.DhaalTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import app.dhaal.reader.ReaderTts
+import app.dhaal.ui.refocus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
@@ -187,7 +188,7 @@ class PdfActivity : ComponentActivity(), Reads {
         }
         if (!restore()) {
             // A private document's copies are gone once the app was closed.
-            if (private && savedInstanceState != null) finish() else handle(intent)
+            if (private && savedInstanceState != null) { finish(); Windows.toBrowser(this) } else handle(intent)
         }
     }
 
@@ -230,6 +231,7 @@ class PdfActivity : ComponentActivity(), Reads {
 
     override fun finish() {
         leaving = true
+        state.delete() // left on purpose: not listed under "Not saved yet", even if Android ends the app before [onDestroy]
         super.finish()
         if (wentAway && intent.getBooleanExtra(Windows.INSIDE, false)) Windows.toBrowser(this)
     }
@@ -339,7 +341,7 @@ class PdfActivity : ComponentActivity(), Reads {
 
     private fun onPage(m: JSONObject) {
         when (m.optString("type")) {
-            "hello" -> { pageReady = true; sendFile() }
+            "hello" -> { pageReady = true; if (hasWindowFocus()) session.refocus(); sendFile() }
             "pdf.ready" -> {
                 pages = m.optInt("pages")
                 passwordAsk = null
@@ -835,12 +837,18 @@ class PdfActivity : ComponentActivity(), Reads {
         private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         private val INDIAN = setOf("hi", "bn", "pa", "gu", "or", "ta", "te", "kn", "ml", "mr", "ur", "as", "ne", "sa")
 
-        /** Copies nobody will come back to: a private tab's at once, others after some days, unsaved changes after a month. Off the main thread. */
+        /**
+         * Copies nobody will come back to: a private tab's and those whose window is gone at once,
+         * others after some days, unsaved changes after a month. Off the main thread.
+         */
         fun tidy(context: Context) {
             val now = System.currentTimeMillis()
+            val open = Windows.all(context)
             for ((folder, days) in listOf("pdf" to 7, "articles" to 7, "shared" to 2, "uploads" to 2)) File(context.cacheDir, folder).listFiles()?.forEach { f ->
-                val unsaved = runCatching { JSONObject(File(f, STATE).readText()).optBoolean("unsaved") }.getOrDefault(false)
-                if (f.name.startsWith(PRIVATE_DIR) || f.lastModified() < now - (if (unsaved) 30 else days) * 86_400_000L) f.deleteRecursively()
+                val s = runCatching { JSONObject(File(f, STATE).readText()) }.getOrNull()
+                val unsaved = s?.optBoolean("unsaved") == true
+                val gone = s != null && !unsaved && open.isNotEmpty() && s.optInt("task", -1) !in open
+                if (gone || f.name.startsWith(PRIVATE_DIR) || f.lastModified() < now - (if (unsaved) 30 else days) * 86_400_000L) f.deleteRecursively()
             }
         }
 

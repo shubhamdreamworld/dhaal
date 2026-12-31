@@ -35,6 +35,14 @@ private class CalmKeyboard(private val engine: GeckoSession.TextInputDelegate) :
     override fun updateCursorAnchorInfo(session: GeckoSession, info: CursorAnchorInfo) = engine.updateCursorAnchorInfo(session, info)
 }
 
+/**
+ * Tells the page again that it is the one in front.
+ *
+ * Opened from another app while Dhaal was closed, a PDF took no typing at all: the engine was told
+ * while it was still starting, and forgot (31 Dec 2026). Said again once the page is there.
+ */
+fun GeckoSession.refocus() { setFocused(false); setFocused(true) }
+
 /** One of Dhaal's own pages (the PDF viewer, uBlock's popup) as a part of a Compose screen. */
 @Composable
 fun GeckoPage(session: GeckoSession, modifier: Modifier = Modifier) =
