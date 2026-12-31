@@ -1,6 +1,8 @@
 package app.dhaal.browser
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -11,6 +13,7 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebExtensionController
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate
 
 /**
@@ -37,6 +40,14 @@ class Shields(private val context: Context, private val runtime: GeckoRuntime) {
     private val waiting = mutableListOf<Tab>()
 
     fun install() {
+        // Closed for lack of memory several times in a minute, the engine stops starting the
+        // extensions' process: without this, ads would be back until Dhaal is restarted.
+        runtime.webExtensionController.setExtensionProcessDelegate(object : WebExtensionController.ExtensionProcessDelegate {
+            override fun onDisabledProcessSpawning() {
+                Log.w("Shields", "extensions' process stopped too often: starting it again")
+                Handler(Looper.getMainLooper()).postDelayed({ runtime.webExtensionController.enableExtensionProcessSpawning() }, 5000)
+            }
+        })
         runtime.webExtensionController
             .ensureBuiltIn("resource://android/assets/extensions/ublock/", UBO_ID)
             .accept({ ext ->

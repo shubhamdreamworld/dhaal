@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.0 (versionCode 8) — 31 December 2026
+
+### Memory
+- Extensions run in a process of their own. The ad blocker needs 1.5 to 2.8 GB for some seconds when it
+  renews its lists (about 40 s after a start); inside Dhaal's process that got Dhaal closed.
+- With the VPN on, the route is also set in the engine itself, so nothing goes out directly while that
+  process is away or starting again.
+- A page, PDF or book whose process Android ended comes back; before, the screen stayed white. What is
+  typed in a PDF form is kept a few seconds after typing.
+
+### PDF
+- A PDF reader and editor of its own: text selection, exact search, highlights, notes, forms, writing,
+  signing, page numbers, watermark, join, split, reorder, turn, shrink, lock, print, read aloud, AI.
+- Any web page as a PDF. PDFs and books are windows of their own in Recents.
+
+### Downloads
+- Every file is saved from the engine's own answer, not by Android's DownloadManager: logins, http
+  sites, forms (POST), `blob:` and `data:` files work, and the VPN is never bypassed.
+- Names in any script; broken downloads continue; free space is checked; apps (APK) are asked about.
+
+### Tabs, Back and the address bar
+- Tabs keep history, scroll and picture after a restart (`browser/TabFiles.kt`); Undo after closing;
+  the list opens at your tab. "node.js" searches, a router's address opens (`browser/Address.kt`).
+- Back and Home return to the page; Back after a link from another app returns there.
+- The bar leaves at the end of a page only a little taller than the screen.
+- A page that crashes twice in a minute isn't reloaded for ever; one that hangs can be stopped.
+
+### Bookmarks, history, clearing
+- Folders, editing, import and export (the HTML file all browsers use), pages on the Home screen.
+- Clearing by kind and time span; "Clear data when closing" also works when Android ended Dhaal first.
+
+### Questions from pages
+- Uploads, camera, microphone, location, dates, colours and notifications.
+
+### AI
+- "Off" really hides every AI button, also in the text-selection menu.
+
 ## 0.3.0 (versionCode 7) — 31 December 2026
 
 ### New design (owner's choice, 30 Dec 2026: "One bar" with the "Big tiles" home)

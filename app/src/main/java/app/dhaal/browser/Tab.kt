@@ -3,6 +3,7 @@ package app.dhaal.browser
 import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.mozilla.geckoview.GeckoSession
@@ -82,6 +83,8 @@ class Tab(
     /** "Use as app": this site full screen with no browser bars, until you leave app mode. */
     var appMode by mutableStateOf(false)
     /** Counts page loads, so the dynamic toolbar comes back whenever a new page starts. */
+    /** How often it was opened again after its process ended: the screen takes hold of it anew each time. */
+    var reopened by mutableIntStateOf(0)
     var pageStarts by mutableStateOf(0)
     /** Last scroll position Gecko reported (CSS px), for the toolbar's scroll deltas. */
     var lastScrollY = 0

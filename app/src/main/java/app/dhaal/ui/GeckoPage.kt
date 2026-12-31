@@ -45,8 +45,13 @@ fun GeckoSession.refocus() { setFocused(false); setFocused(true) }
 
 /** One of Dhaal's own pages (the PDF viewer, uBlock's popup) as a part of a Compose screen. */
 @Composable
-fun GeckoPage(session: GeckoSession, modifier: Modifier = Modifier) =
-    AndroidView(factory = { c -> PlacedGeckoView(c).apply { setSession(session) } }, onRelease = { it.releaseSession() }, modifier = modifier)
+fun GeckoPage(session: GeckoSession, modifier: Modifier = Modifier, comebacks: Int = 0) =
+    AndroidView(
+        factory = { c -> PlacedGeckoView(c).apply { setSession(session); tag = comebacks } },
+        update = { v -> if (v.tag != comebacks) { v.tag = comebacks; v.releaseSession(); v.setSession(session) } },
+        onRelease = { it.releaseSession() },
+        modifier = modifier,
+    )
 
 /**
  * GeckoView whose links and buttons are where you see them, for TalkBack.

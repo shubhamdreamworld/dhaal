@@ -1,4 +1,4 @@
-# Dhaal Browser (0.3.0)
+# Dhaal Browser (0.4.0)
 
 Android privacy browser on GeckoView (the Firefox engine) with uBlock Origin built in, one-tap
 Tor, on-device AI, video tools, background play, a reader and a library.
@@ -12,7 +12,9 @@ privacy lock-down, app lock (PIN + fingerprint), full-screen video with gestures
 background play with media controls, one-tap Tor VPN (Direct → obfs4 → Snowflake, kill switch,
 exit country), on-device AI (Gemini Nano or a downloaded model), app mode, Reader view and
 Library (EPUB, PDF, MOBI/AZW3, FB2, CBZ, TXT; free catalogs; read aloud), Save video / audio
-(plain files, HLS, DASH and YouTube; audio only; Movies/Dhaal and Music/Dhaal).
+(plain files, HLS, DASH and YouTube; audio only; Movies/Dhaal and Music/Dhaal), a PDF reader
+and editor (forms, signing, highlighting, joining, splitting, read aloud), web pages as PDF,
+bookmark folders with import and export, tabs restored with their history, Home screen shortcuts.
 
 **Build:** `./gradlew :app:assembleDebug` (JDK 17, SDK platform 37.2). Unit tests:
 `./gradlew :app:testDebugUnitTest`. Release: see "Release signing" below.
@@ -35,7 +37,11 @@ that, this is everything in the app that can make a connection, from the merged
 No account, no telemetry of ours, no crash reporting, no analytics library, no background
 connection to anyone.
 
-**Permissions in the merged manifest** (debug build, 30 Oct 2026): `INTERNET` and
+**Permissions added in 0.4.0:** `CAMERA`, `RECORD_AUDIO` and location (only when a site asks and
+you allow both the site and Android's own question), and `REQUEST_INSTALL_PACKAGES` (opening an APK
+you downloaded; Android asks before anything is installed).
+
+**Other permissions in the merged manifest** (30 Oct 2026): `INTERNET` and
 `ACCESS_NETWORK_STATE` (Dhaal's own, also declared by GeckoView), `FOREGROUND_SERVICE` with
 `MEDIA_PLAYBACK` (background play) and `DATA_SYNC` (downloads), `POST_NOTIFICATIONS`,
 `WRITE_EXTERNAL_STORAGE` up to Android 9 (Movies/Music/Downloads folders), plus three that

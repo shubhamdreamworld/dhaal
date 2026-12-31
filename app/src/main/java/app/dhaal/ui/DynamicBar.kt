@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import org.mozilla.geckoview.PanZoomController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -59,9 +60,28 @@ class DynamicBar(private val scope: CoroutineScope, private val density: Float) 
     /** Every touch on the page: the bar only snaps open/closed once the finger is up. */
     fun onTouch(ev: MotionEvent) {
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { fingerDown = true; settle?.cancel() }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { fingerDown = false; scheduleSettle() }
+            MotionEvent.ACTION_DOWN -> { fingerDown = true; settle?.cancel(); downX = ev.x; downY = ev.y; pageUses = false; fingers = 1 }
+            MotionEvent.ACTION_POINTER_DOWN -> fingers++
+            MotionEvent.ACTION_UP -> { fingerDown = false; if (!swiped(ev.x - downX, ev.y - downY)) scheduleSettle() }
+            MotionEvent.ACTION_CANCEL -> { fingerDown = false; scheduleSettle() }
         }
+    }
+
+    private var downX = 0f
+    private var downY = 0f
+    private var fingers = 1
+    /** The page does something of its own with this touch (a map, a drawing, a list inside it). */
+    var pageUses = false
+
+    /**
+     * A page only a little taller than the screen stops scrolling before the bar is out of the way,
+     * and its last lines stayed behind it. A clear swipe up takes the bar away there too, and one
+     * down brings it back.
+     */
+    private fun swiped(dx: Float, dy: Float): Boolean {
+        if (pinned || maxPx == 0 || pageUses || fingers > 1 || kotlin.math.abs(dy) < 48 * density || kotlin.math.abs(dy) < 1.5f * kotlin.math.abs(dx)) return false
+        if (dy < 0) hide() else if (offset >= maxPx) return false else show()
+        return true
     }
 
     /** Scrolling (or a fling) stopped part-way: finish the move in the direction it was going. */
@@ -95,8 +115,24 @@ class DynamicBar(private val scope: CoroutineScope, private val density: Float) 
 @SuppressLint("ViewConstructor")
 class DhaalGeckoView(context: Context) : PlacedGeckoView(context) {
     var onAnyTouch: ((MotionEvent) -> Unit)? = null
+    /** [app.dhaal.browser.Tab.reopened] of the tab when it was put in this view. */
+    var hold = 0
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         onAnyTouch?.invoke(ev)
         return super.dispatchTouchEvent(ev)
+    }
+
+    /** Told at the start of a touch whether the page keeps it for itself. */
+    var onPageUses: ((Boolean) -> Unit)? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked != MotionEvent.ACTION_DOWN || session == null) return super.onTouchEvent(ev)
+        requestFocus()
+        onTouchEventForDetailResult(ev).accept { r ->
+            val h = r?.handledResult()
+            onPageUses?.invoke(h == PanZoomController.INPUT_RESULT_HANDLED_CONTENT || h == PanZoomController.INPUT_RESULT_IGNORED)
+        }
+        return true
     }
 }

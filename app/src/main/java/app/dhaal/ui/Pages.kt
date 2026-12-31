@@ -211,7 +211,7 @@ fun SettingsPage(vm: BrowserViewModel, onBack: () -> Unit) {
             item { Toggle("Warn about dangerous sites", "Uses Google Safe Browsing: shortened fingerprints of addresses are checked with Google. Takes effect after restarting Dhaal.", p.safeBrowsing) { v -> set { it.copy(safeBrowsing = v) }; vm.applyRuntimePrefs() } }
             item { Toggle("Encrypted DNS (DNS-over-HTTPS)", "Hides the sites you look up from your network/ISP, but sends the lookups to Cloudflare. Takes effect after restarting Dhaal.", p.doh) { v -> set { it.copy(doh = v) } } }
             item { SettingRow("Clear browsing data", "History, cookies and logins, saved copies, open tabs: you choose what") { clear = true } }
-            item { Toggle("Clear data when closing Dhaal", "History, cookies, cache and open tabs are deleted when you close the app from Recents", p.clearOnExit) { v -> set { it.copy(clearOnExit = v) } } }
+            item { Toggle("Clear data when closing Dhaal", "History, cookies, cache and open tabs are deleted when you close the app from Recents, or at the latest when you next open it", p.clearOnExit) { v -> set { it.copy(clearOnExit = v) } } }
             item { Toggle("Show frequently visited sites", "Shortcuts on the new-tab page. Long-press one to remove it, or use Clear.", p.showTopSites) { v -> set { it.copy(showTopSites = v) } } }
 
             item { Group("Storage") }

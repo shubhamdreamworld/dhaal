@@ -236,6 +236,21 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Brings an unloaded or restored tab back into the engine, as it was. */
+    /**
+     * A tab whose process ended, opened again a moment later: opened at once, while the engine was
+     * still putting the old one away, the page loaded but the screen stayed white.
+     */
+    private fun reopen(t: Tab, then: () -> Unit) {
+        viewModelScope.launch {
+            delay(300)
+            if (t !in tabs) return@launch
+            if (!t.session.isOpen) t.session.open(runtime)
+            then()
+            if (t.id == selectedId) t.session.setActive(true)
+            t.reopened++
+        }
+    }
+
     private fun wake(t: Tab) {
         t.lazyLoad = false
         val s = t.session
@@ -760,15 +775,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onCrash(session: GeckoSession) {
                 if (tab.id != selectedId) { session.close(); tab.lazyLoad = true; return }
-                if (!session.isOpen) session.open(runtime)
-                if (tab.isNewTab) return
+                if (tab.isNewTab) { reopen(tab) {}; return }
                 // A page that crashes again and again would reload for ever.
                 val now = SystemClock.elapsedRealtime()
                 val again = tab.lastCrash > 0 && now - tab.lastCrash < 60_000
                 tab.lastCrash = now
-                if (again) { tab.failedUrl = tab.url; session.loadUri(ErrorPages.uri(tab.url, "crash", 0)); return }
+                if (again) { tab.failedUrl = tab.url; reopen(tab) { session.loadUri(ErrorPages.uri(tab.url, "crash", 0)) }; return }
                 events.tryEmit(BrowserEvent.Message("This page crashed. Reloading…"))
-                session.loadUri(tab.url)
+                reopen(tab) { session.loadUri(tab.url) }
             }
 
             // Android ended the page's process to free memory: the tab on screen comes back now,
@@ -776,7 +790,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             // the memory up again).
             override fun onKill(session: GeckoSession) {
                 if (tab.id != selectedId) { if (session.isOpen) session.close(); tab.lazyLoad = true; return }
-                wake(tab)
+                reopen(tab) { wake(tab) }
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {

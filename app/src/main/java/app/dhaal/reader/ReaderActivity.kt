@@ -112,12 +112,14 @@ class ReaderActivity : ComponentActivity(), Reads {
             }
         }
         session.contentDelegate = object : GeckoSession.ContentDelegate {
-            override fun onCrash(s: GeckoSession) { reload() }
-            override fun onKill(s: GeckoSession) { reload() }
+            private val comeback = Comeback(this@ReaderActivity, session, { dhaal.runtime }) { reload(); reattach() }
+            override fun onCrash(s: GeckoSession) = comeback.gone()
+            override fun onKill(s: GeckoSession) = comeback.gone()
         }
         session.open(dhaal.runtime)
         val view = app.dhaal.ui.PlacedGeckoView(this)
         view.setSession(session)
+        reattach = { view.releaseSession(); view.setSession(session) }
         // Edge to edge means Android no longer resizes the window for the keyboard: the frame
         // around the page leaves room for it (search box, notes).
         val frame = android.widget.FrameLayout(this).apply { addView(view) }
@@ -173,6 +175,7 @@ class ReaderActivity : ComponentActivity(), Reads {
         if (intent.data == null) startActivity(Intent(intent).setClass(this, ReaderActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
     }
 
+    private var reattach: () -> Unit = {}
     private fun reload() {
         ReaderLink.pageUrl(rid)?.let { bookSent = false; session.loadUri(it) }
     }

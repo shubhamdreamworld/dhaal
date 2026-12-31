@@ -60,7 +60,7 @@ class DhaalApp : Application() {
         // Here, not in onCreate: the engine's own processes run that too, while a PDF is open.
         kotlin.concurrent.thread(priority = Thread.MIN_PRIORITY) { runCatching { app.dhaal.pdf.PdfActivity.tidy(this) } }
         // Dhaal's own profile, with the "nothing leaves the phone" prefs in user.js.
-        PrivacyLockdown.write(this, safeBrowsing = p.safeBrowsing, doh = p.doh)
+        PrivacyLockdown.write(this, safeBrowsing = p.safeBrowsing, doh = p.doh, vpn = getSharedPreferences("vpn", MODE_PRIVATE).getString("mode", "Off") == "Tor")
         val settings = GeckoRuntimeSettings.Builder()
             .arguments(arrayOf("-profile", PrivacyLockdown.profileDir(this).absolutePath))
             // Strict tracking protection: ad, analytics and social trackers, fingerprinters,
@@ -81,6 +81,9 @@ class DhaalApp : Application() {
             .aboutConfigEnabled(BuildConfig.DEBUG)
             .consoleOutput(BuildConfig.DEBUG)
             .remoteDebuggingEnabled(false)
+            // The ad blocker needs up to 1.5 GB for a few seconds when it renews its lists. In Dhaal's
+            // own process that got Dhaal itself closed on phones with little memory (31 Dec 2026).
+            .extensionsProcessEnabled(true)
             .build()
         GeckoRuntime.create(this, settings).also { it.webNotificationDelegate = app.dhaal.browser.SiteNotifications(this) }
     }

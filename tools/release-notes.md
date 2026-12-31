@@ -1,7 +1,18 @@
-**If you have Dhaal 0.2.3 or older, uninstall it first.** This version is signed with a new key, and Android won't install it over the old one. Uninstalling removes Dhaal's bookmarks, history, logins and library, so note down what you need. Files you saved in Movies, Music, Pictures or Downloads stay.
+**If you have Dhaal 0.2.3 or older, uninstall it first.** Android won't install this version over those, because they were signed with another key. Uninstalling removes Dhaal's bookmarks, history, logins and library. Files you saved in Movies, Music, Pictures or Downloads stay.
 
 **What's new**
-- **Save from Instagram and other social sites.** Videos and photos, without logging in for public posts. Also Threads, X, Facebook and Pinterest. Photos go to Pictures/Dhaal.
-- **New, simpler look.** One slim bar with a button that changes with the page: Read, Save or Ask. A new home screen with big tiles.
-- **Tools under the address.** Tap the address for protection, sharing, bookmarks, VPN, downloads and more. Tap the same spot again to search.
-- Fixed: "Couldn't look into this page yet" when saving.
+- **A full PDF reader.** Read, search, select and copy text, highlight, fill forms, write and sign, read aloud, join, split, reorder, make smaller, lock, print and share. All on your phone.
+- **Any web page as a PDF**, from the menu.
+- **Bookmark folders**, editing, and moving bookmarks to and from Chrome, Firefox and other browsers.
+- **Tabs come back as they were** after a restart, with their history and picture. Closed one by mistake? Tap Undo.
+- **Clear what you choose**: history for a time span, logins, saved copies or open tabs.
+- **Add a page to your Home screen.** Search your whole history.
+- PDFs and books open in windows of their own, so you can switch to them from Recents.
+
+**Fixed**
+- Dhaal could close by itself on phones with little memory while the ad blocker renewed its lists. Pages that turned white come back.
+- Downloads: files behind a login, on http sites and files made by the page itself now arrive. A broken download continues where it stopped.
+- Uploading photos and files, camera, microphone and location questions, date and colour pickers.
+- Back and Home return you to the page you were on. After a link from another app, Back goes back to that app.
+- "Hide all AI features" now hides all of them.
+- The last lines of short pages no longer stay behind the bar. A page that hangs can be stopped.

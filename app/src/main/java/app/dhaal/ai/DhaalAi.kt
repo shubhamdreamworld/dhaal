@@ -99,12 +99,20 @@ class DhaalAi(private val context: Context) {
         }
     }
 
-    init { refresh() }
+    init { offerInMenus(); refresh() }
+
+    /** "Dhaal AI" in Android's text-selection menu, here and in other apps, goes and comes with the AI. */
+    private fun offerInMenus() {
+        val want = if (engine == AiEngine.Off) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        val menu = android.content.ComponentName(context, ProcessTextActivity::class.java)
+        runCatching { if (context.packageManager.getComponentEnabledSetting(menu) != want) context.packageManager.setComponentEnabledSetting(menu, want, android.content.pm.PackageManager.DONT_KILL_APP) }
+    }
 
     fun choose(e: AiEngine) {
         engine = e
         sp.edit { putString("engine", e.name) }
         shown = e != AiEngine.Off
+        offerInMenus()
         refresh()
     }
 

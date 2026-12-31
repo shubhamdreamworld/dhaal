@@ -45,11 +45,15 @@ import app.dhaal.ui.DhaalTheme
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import app.dhaal.reader.ReaderTts
 import app.dhaal.ui.refocus
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -86,6 +90,7 @@ class PdfActivity : ComponentActivity(), Reads {
     lateinit var session: GeckoSession
         private set
     private var pageReady = false
+    internal val comeback by lazy { app.dhaal.reader.Comeback(this, session, { dhaal.runtime }) { again() } }
     private var sending: Job? = null
     private val asked = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
     private val ids = AtomicInteger()
@@ -172,8 +177,8 @@ class PdfActivity : ComponentActivity(), Reads {
             }
         }
         session.contentDelegate = object : GeckoSession.ContentDelegate {
-            override fun onCrash(s: GeckoSession) { loadViewer() }
-            override fun onKill(s: GeckoSession) { loadViewer() }
+            override fun onCrash(s: GeckoSession) = comeback.gone()
+            override fun onKill(s: GeckoSession) = comeback.gone()
         }
         // A form's lists and dates.
         session.promptDelegate = app.dhaal.browser.Prompts({ questions += it }, { questions -= it })
@@ -297,6 +302,32 @@ class PdfActivity : ComponentActivity(), Reads {
 
     private fun temp(ext: String = "pdf") = File(dir, "${System.nanoTime()}.$ext")
 
+    /** The page is loaded anew after its process ended: with the document as it was last kept. */
+    private fun again() {
+        pages = 0; selected = 0; found = null
+        lifecycleScope.launch {
+            keeping?.cancelAndJoin()
+            loaded = version?.file; typed = 0; filled = false
+            loadViewer()
+        }
+    }
+
+    private var keeping: Job? = null
+
+    /**
+     * What is typed in a form is only on the page until it is put in the file. That happens soon
+     * after the typing stops, not just when the window is left: Android may end the page's process
+     * at any time. Big documents take longer to write, so they wait longer.
+     */
+    private fun keepSoon() {
+        keeping?.cancel()
+        keeping = lifecycleScope.launch {
+            delay(2_500 + (version?.file?.length() ?: 0) / 2_000)
+            if (!filled || busy != null) return@launch
+            runCatching { withContext(Dispatchers.IO) { settled() }; keepState() }
+        }
+    }
+
     private fun loadViewer() {
         pageReady = false
         ReaderLink.pdfUrl(rid)?.let { session.loadUri(it) }
@@ -353,6 +384,7 @@ class PdfActivity : ComponentActivity(), Reads {
             "pdf.filled" -> {
                 typed = m.optInt("steps")
                 filled = typed > 0
+                if (filled) keepSoon()
                 // All taken back: the document is the file the page was given.
                 val was = loaded
                 if (typed == 0 && was != null && version?.file != was) { version?.file?.delete(); version = version?.copy(file = was) }
@@ -386,7 +418,10 @@ class PdfActivity : ComponentActivity(), Reads {
     private val parts = ConcurrentHashMap<Int, Channel<JSONObject>>()
 
     /** The document as it is now: what was filled in is put in the file first. Off the main thread. */
-    private suspend fun settled(): PdfVersion? {
+    private suspend fun settled(): PdfVersion? = settling.withLock { settle1() }
+    private val settling = Mutex()
+
+    private suspend fun settle1(): PdfVersion? {
         val v = version ?: return null
         if (!filled) return v
         val id = ids.incrementAndGet()

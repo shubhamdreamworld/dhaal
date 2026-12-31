@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.WebExtension
 import org.torproject.jni.TorService
 import java.io.File
@@ -404,6 +405,26 @@ class Vpn(private val context: Context, private val runtime: GeckoRuntime) {
     private fun setProxy(p: JSONObject) {
         proxy = p
         sendProxy()
+        lockEngine(p.optString("type"))
+    }
+
+    /**
+     * The same route in the engine's own settings. The core extension normally decides, but it lives
+     * in a process of its own that Android may close when memory runs out: pages must then still go
+     * through Tor (or nowhere), never straight out.
+     */
+    private fun lockEngine(type: String) {
+        val user = GeckoPreferenceController.PREF_BRANCH_USER
+        fun failed(e: Throwable?) { Log.e("Vpn", "engine route not set: $e") }
+        if (type == "direct") {
+            GeckoPreferenceController.setGeckoPref("network.proxy.type", 0, user).accept({}, ::failed)
+            return
+        }
+        GeckoPreferenceController.setGeckoPref("network.proxy.socks", "127.0.0.1", user).accept({}, ::failed)
+        // Port 9 is closed: nothing leaves until Tor is connected.
+        GeckoPreferenceController.setGeckoPref("network.proxy.socks_port", if (type == "socks") SOCKS_PORT else 9, user).accept({}, ::failed)
+        GeckoPreferenceController.setGeckoPref("network.proxy.socks_remote_dns", true, user).accept({}, ::failed)
+        GeckoPreferenceController.setGeckoPref("network.proxy.type", 1, user).accept({}, ::failed)
     }
 
     private fun sendProxy() {

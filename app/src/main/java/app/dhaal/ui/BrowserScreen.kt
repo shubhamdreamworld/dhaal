@@ -235,6 +235,7 @@ fun BrowserScreen(
                 factory = { ctx ->
                     DhaalGeckoView(ctx).also { v ->
                         geckoView = v
+                        v.onPageUses = { bar.pageUses = it }
                         v.onAnyTouch = { ev ->
                             bar.onTouch(ev)
                             if (vm.selected?.appMode == true) appChrome.onTouch(ev, v.height)
@@ -242,7 +243,8 @@ fun BrowserScreen(
                     }
                 },
                 update = { view ->
-                    if (view.session != tab.session) {
+                    if (view.session != tab.session || view.hold != tab.reopened) {
+                        view.hold = tab.reopened
                         view.releaseSession()
                         view.setSession(tab.session)
                     }

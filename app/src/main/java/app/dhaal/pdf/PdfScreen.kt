@@ -139,7 +139,7 @@ fun PdfScreen(a: PdfActivity) {
                 else TopBar(a, onBack = { if (a.unsaved) panel = Panel.Leave else a.finish() }) { searching = true }
             }
             // The paper keeps its own view while panels come and go, or it would load again.
-            GeckoPage(a.session, Modifier.weight(1f).fillMaxWidth())
+            GeckoPage(a.session, Modifier.weight(1f).fillMaxWidth(), a.comeback.count)
             AnimatedVisibility(a.bars && !searching) {
                 if (a.reading) ReadingBar(a)
                 else BottomBar(a, onContents = { panel = Panel.Contents }, onPage = { panel = Panel.GoTo }, onTools = { panel = Panel.Tools }, onHighlight = { panel = Panel.Mark })

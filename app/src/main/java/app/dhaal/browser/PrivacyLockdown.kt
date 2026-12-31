@@ -15,7 +15,7 @@ object PrivacyLockdown {
     fun profileDir(context: Context): File = File(context.filesDir, "gecko-profile").apply { mkdirs() }
 
     /** Rewritten on every launch so app updates can add prefs. */
-    fun write(context: Context, safeBrowsing: Boolean, doh: Boolean) {
+    fun write(context: Context, safeBrowsing: Boolean, doh: Boolean, vpn: Boolean) {
         val prefs = buildList {
             // Telemetry, studies, crash and usage reporting.
             add("toolkit.telemetry.enabled" to false)
@@ -107,6 +107,11 @@ object PrivacyLockdown {
             add("browser.safebrowsing.downloads.enabled" to false)
             add("browser.safebrowsing.downloads.remote.enabled" to false)
             add("network.trr.mode" to if (doh) 3 else 5) // 3 = DNS-over-HTTPS only, 5 = off
+            // With the VPN on, nothing leaves until Vpn.kt has Tor's port (9 is closed).
+            add("network.proxy.type" to if (vpn) 1 else 0)
+            add("network.proxy.socks" to "\"127.0.0.1\"")
+            add("network.proxy.socks_port" to 9)
+            add("network.proxy.socks_remote_dns" to true)
             add("network.trr.uri" to "\"https://mozilla.cloudflare-dns.com/dns-query\"")
         }
         val text = buildString {

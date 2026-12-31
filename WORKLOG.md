@@ -3,6 +3,17 @@
 Last updated: 2026-11-26 night (see "26 Nov 2026 — 0.2.2 and 0.2.3" just below). Before that: 2026-10-30 evening (clone E:\meeraventures\apps\dhaal on the 16 GB PC; see "30 Oct 2026 (evening) — 0.2.1" below, the first fix from a phone report). Written so someone else can continue.
 Read this file first, then `docs/DESIGN_AND_ROADMAP.md` and `README.md`.
 
+## 31 Dec 2026 — 0.4.0: PDF reader, downloads, tabs, bookmarks
+
+What changed is in `CHANGELOG.md`. Tested on an Android 15 emulator; not yet on a phone.
+Run release tests with the x86_64 file (`app-x86_64-release.apk`): the emulator can run the arm64 one, but
+translating it takes so much memory that Android closes things. The VPN's leak test: a small server
+on the PC, `http://10.0.2.2:<port>/` opened with the VPN on while the extensions' process is killed.
+Not tested: passkeys, headphones pulled out while reading aloud, another app's music taking over.
+Ideas left out: tab groups, whole-page translation, saving passwords, own search engines, allow-once
+for the camera, a tab strip on tablets. The emulator slows down badly after hours of use (cold starts
+of 8 s instead of 1.5 s): restart it before timing anything.
+
 ## 31 Dec 2026 — 0.3.0: new design, new signing key
 
 - **The final key is now `1989de64…`** (`keystore/dhaal-release.jks` in E:\meeraventures\apps\dhaal; the owner chose it on
